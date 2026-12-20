@@ -13,6 +13,7 @@ final class UVU_Products_Admin {
         add_action('admin_post_uvu_products_connect', [self::class, 'save_connection']);
         add_action('admin_post_uvu_products_catalog', [self::class, 'save_catalog']);
         add_action('admin_post_uvu_products_fields', [self::class, 'save_fields']);
+        add_action('admin_post_uvu_products_start_sync', [self::class, 'start_sync']);
     }
 
     public static function menu(): void {
@@ -27,7 +28,7 @@ final class UVU_Products_Admin {
     public static function page(): void {
         self::require_capability(self::CAPABILITY);
         $tab = self::input($_GET, 'tab');
-        $tabs = ['catalog' => 'Configuración', 'history' => 'Historial'];
+        $tabs = ['catalog' => 'Configuración', 'sync' => 'Sincronización', 'history' => 'Historial'];
         if (current_user_can('manage_options')) {
             $tabs['connection'] = 'Conexión';
         }
@@ -56,12 +57,24 @@ final class UVU_Products_Admin {
             UVU_Products_View::notice('Un administrador de WordPress debe configurar la conexión con UVU.', true);
         } elseif ($tab === 'catalog') {
             UVU_Products_View::catalog(UVU_Products_Api::catalog_settings(), UVU_Products_Api::update_fields());
+        } elseif ($tab === 'sync') {
+            UVU_Products_View::sync();
         } else {
             $id = self::input($_GET, 'sync_id');
             $offset = min(100000, absint(self::input($_GET, 'offset')));
             UVU_Products_View::history(UVU_Products_Api::history($offset, $id), $offset, $id);
         }
         echo '</div>';
+    }
+
+    public static function start_sync(): void {
+        self::require_capability(self::CAPABILITY);
+        check_admin_referer('uvu_products_start_sync');
+        $result = UVU_Products_Api::start_sync(self::input($_POST, 'mode'));
+        if (is_wp_error($result)) {
+            self::finish($result, 'sync', '');
+        }
+        self::finish($result, 'history', 'Sincronización iniciada. Puedes consultar su avance en esta pantalla.', ['sync_id' => $result]);
     }
 
     public static function save_connection(): void {
@@ -150,13 +163,13 @@ final class UVU_Products_Admin {
         return 'uvu_products_notice_' . get_current_user_id();
     }
 
-    private static function finish($result, string $tab, string $message): void {
+    private static function finish($result, string $tab, string $message, array $parameters = []): void {
         $error = is_wp_error($result);
         set_transient(self::notice_key(), [
             'error' => $error,
             'message' => $error ? $result->get_error_message() : $message,
         ], 60);
-        wp_safe_redirect(self::url($tab));
+        wp_safe_redirect(self::url($tab, $parameters));
         exit;
     }
 }

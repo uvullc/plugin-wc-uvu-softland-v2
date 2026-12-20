@@ -11,4 +11,16 @@ El menú **WooCommerce → Productos Softland** permite configurar el origen del
 
 Los usuarios con permiso para gestionar WooCommerce pueden consultar el historial y editar la configuración de productos. La edición de la URL y la clave está reservada a quienes administran las opciones de WordPress. La clave queda guardada como opción de WordPress y se utiliza en solicitudes del servidor a API 1.
 
-La aplicación externa inicia y programa las sincronizaciones mediante API 1. En el plugin se consulta el avance recargando **Historial** o el detalle de una ejecución.
+En **Sincronización**, los usuarios con permiso para gestionar WooCommerce pueden ejecutar manualmente el catálogo completo, solo el stock o solo los precios. La API 1 procesa la ejecución en segundo plano y el plugin abre su detalle en **Historial**. Pulsa **Actualizar estado** para consultar el avance. La aplicación externa puede seguir iniciando y programando ejecuciones mediante API 1.
+
+## Clientes Softland
+
+1. Aplica la [migración 034](../api-uvu-core-wc-v2/database/034_customer_softland.sql), despliega API 2 y después API 1. La tienda y su conexión Softland deben estar activas, con una conexión habilitada inequívoca.
+2. Concede `CUSTOMER_LOOKUP` y `CUSTOMER_WRITE` a la clave UVU de la tienda y verifica los permisos SQL Server según la [guía de API 1](../api-uvu-core-wc-v2/README.md#registro-y-vínculos-de-clientes-softland).
+3. En **WooCommerce → Clientes Softland → Configuración**, selecciona el modo de búsqueda, el formato de `CodAux` y un cargo Softland para contactos nuevos. Habilita allí el formulario público y permite el registro en **WooCommerce → Ajustes → Cuentas y privacidad → Mi cuenta**.
+
+El registro de **Mi cuenta** solicita nombre y apellido del contacto, RUT, región, comuna, dirección y correo. El teléfono y la razón social son opcionales. El giro aparece y se exige cuando se indica razón social. **Buscar datos por RUT** envía un código al correo. Para mostrar datos personales de Softland ese correo debe coincidir con el auxiliar o uno de sus contactos. Un comprador puede completar sus datos manualmente y registrarse aunque la precarga falle. La creación de auxiliar y contacto ocurre en segundo plano tras el registro. Los casos ambiguos o sin validación del vínculo quedan para revisión.
+
+En **Clientes Softland**, abre **Administrar vínculo** en la cuenta, completa la ficha si hace falta y busca por RUT o código auxiliar. Selecciona el contacto existente o marca la opción para crearlo. La creación de un auxiliar nuevo se confirma desde su ficha. Si el auxiliar ya se guardó y falla el contacto, puedes reintentar desde la misma cuenta. La gestión de vínculos exige el permiso WordPress `manage_woocommerce`. La configuración del registro exige además `manage_options`.
+
+Este flujo público se integra en el formulario estándar de **Mi cuenta**. El alta desde checkout y el tratamiento de pedidos de invitados tienen otro flujo.

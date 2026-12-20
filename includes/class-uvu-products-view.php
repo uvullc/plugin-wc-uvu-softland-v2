@@ -157,6 +157,22 @@ final class UVU_Products_View {
         <?php
     }
 
+    public static function sync(): void {
+        $actions = [
+            'CATALOG' => ['Sincronizar catálogo completo', 'Crea y publica productos simples habilitados para web en Softland y actualiza los existentes según la configuración de la tienda.'],
+            'STOCK' => ['Sincronizar solo stock', 'Actualiza las cantidades de productos existentes que tienen seguimiento de inventario.'],
+            'PRICES' => ['Sincronizar solo precios', 'Actualiza los precios normales y de oferta habilitados de productos existentes.'],
+        ];
+        echo '<h2>Ejecutar una sincronización</h2>';
+        foreach ($actions as $mode => [$label, $description]) {
+            self::open_form('uvu_products_start_sync');
+            echo '<input type="hidden" name="mode" value="' . esc_attr($mode) . '">';
+            echo '<p>' . esc_html($description) . '</p>';
+            submit_button($label, $mode === 'CATALOG' ? 'primary' : 'secondary', 'submit', false);
+            echo '</form>';
+        }
+    }
+
     public static function history($result, int $offset, string $sync_id): void {
         if (!self::valid_data($result, ['items', 'next_offset'])) {
             return;
@@ -171,6 +187,10 @@ final class UVU_Products_View {
             echo '<p>' . esc_html(self::mode($result['mode'] ?? '')) . ' · '
                 . esc_html(self::state($result['phase'] ?? '')) . ' · '
                 . esc_html((string) ($result['total'] ?? 0)) . ' productos</p>';
+            if (in_array($result['phase'] ?? '', ['READING', 'WRITING'], true)) {
+                echo '<p><a class="button" href="' . esc_url(UVU_Products_Admin::url('history', ['sync_id' => $sync_id, 'offset' => $offset]))
+                    . '">Actualizar estado</a></p>';
+            }
             $failure = $result['diagnostic']['cause'] ?? $result['reason'] ?? '';
             if (is_string($failure) && $failure !== '') {
                 echo '<p>Motivo: <code>' . esc_html($failure) . '</code></p>';

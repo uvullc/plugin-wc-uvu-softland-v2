@@ -47,6 +47,21 @@ final class UVU_Products_Api {
         return self::request($patch === null ? 'GET' : 'PATCH', '/update-fields', $patch);
     }
 
+    public static function start_sync(string $mode) {
+        $paths = ['CATALOG' => '', 'STOCK' => '/stock', 'PRICES' => '/prices'];
+        if (!isset($paths[$mode])) {
+            return new WP_Error('uvu_sync_mode', 'Selecciona un tipo de sincronización válido.');
+        }
+        $result = self::request('POST', $paths[$mode]);
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        if (!isset($result['sync_id']) || !is_string($result['sync_id']) || !wp_is_uuid($result['sync_id'])) {
+            return new WP_Error('uvu_invalid_sync', 'API 1 no devolvió un identificador válido. Revisa el Historial antes de reintentar.');
+        }
+        return $result['sync_id'];
+    }
+
     public static function history(int $offset, string $sync_id = '') {
         if ($sync_id !== '' && !wp_is_uuid($sync_id)) {
             return new WP_Error('uvu_sync_id', 'El identificador de sincronización es inválido.');
@@ -71,13 +86,17 @@ final class UVU_Products_Api {
             $args['headers']['Content-Type'] = 'application/json';
             $args['body'] = wp_json_encode($body);
         }
+        $starting = $method === 'POST';
         $response = wp_safe_remote_request($connection['url'] . self::SYNC_PATH . $path, $args);
         if (is_wp_error($response)) {
-            return new WP_Error('uvu_api_unreachable', 'WordPress no pudo conectarse a API 1.');
+            return new WP_Error('uvu_api_unreachable', $starting
+                ? 'No se pudo confirmar el inicio. Revisa el Historial antes de reintentar.'
+                : 'WordPress no pudo conectarse a API 1.');
         }
 
         $status = (int) wp_remote_retrieve_response_code($response);
-        if ($status !== 200) {
+        $decoded = json_decode(wp_remote_retrieve_body($response), true);
+        if ($status !== ($starting ? 202 : 200)) {
             $messages = [
                 400 => 'API 1 rechazó los valores. Revisa los códigos de bodega, las listas y los decimales.',
                 401 => 'API 1 rechazó la API key. Revísala en la pestaña Conexión.',
@@ -86,9 +105,19 @@ final class UVU_Products_Api {
                 409 => 'Revisa la conexión Softland de la tienda y vuelve a cargar la configuración.',
                 429 => 'API 1 está limitando las solicitudes. Vuelve a intentarlo en unos momentos.',
             ];
+            if ($starting) {
+                $message = $decoded['message'] ?? null;
+                if ($status === 409 && is_string($message) && $message !== '' && strlen($message) <= 300) {
+                    return new WP_Error('uvu_sync_conflict', $message);
+                }
+                $messages[409] = 'No se pudo iniciar la sincronización. Revisa la configuración y el Historial.';
+                return new WP_Error('uvu_sync_start', $messages[$status]
+                    ?? 'No se pudo confirmar el inicio. Revisa el Historial antes de reintentar.');
+            }
             return new WP_Error('uvu_api_error', $messages[$status] ?? 'API 1 no pudo completar la operación.');
         }
-        $decoded = json_decode(wp_remote_retrieve_body($response), true);
-        return is_array($decoded) ? $decoded : new WP_Error('uvu_invalid_api', 'API 1 devolvió una respuesta inválida.');
+        return is_array($decoded) ? $decoded : new WP_Error('uvu_invalid_api', $starting
+            ? 'API 1 devolvió una respuesta inesperada. Revisa el Historial antes de reintentar.'
+            : 'API 1 devolvió una respuesta inválida.');
     }
 }
