@@ -1,0 +1,34 @@
+name: Preparar versión del plugin
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'uvullc/plugin-wc-uvu-softland-v2'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Comprobar sintaxis PHP
+        run: |
+          php -l uvu-softland-products.php
+          find includes -type f -name '*.php' -print0 | xargs -0 -n 1 php -l
+          php tests/plugin-updates.php
+      - name: Empaquetar el plugin
+        id: package
+        shell: pwsh
+        run: |
+          $zip = ./scripts/package-release.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'uvu-release') -Tag $env:GITHUB_REF_NAME
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+      - name: Adjuntar el ZIP a un borrador de GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ZIP: ${{ steps.package.outputs.zip }}
+        run: gh release create "$GITHUB_REF_NAME" "$RELEASE_ZIP" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes

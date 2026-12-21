@@ -1,0 +1,215 @@
+.uvu-admin {
+    --uvu-detail-text: #192331;
+    --uvu-detail-muted: #576679;
+    --uvu-detail-border: #dbe2eb;
+    --uvu-detail-accent: #214ec9;
+    max-width: 77rem;
+    color: var(--uvu-detail-text);
+}
+.uvu-admin > h1 {
+    margin-bottom: 0.65rem;
+    color: var(--uvu-detail-text);
+    font-size: 26px;
+    font-weight: 700;
+}
+.uvu-admin .nav-tab-wrapper {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem 1.3rem;
+    margin-bottom: 1.45rem;
+    border-color: var(--uvu-detail-border);
+}
+.uvu-admin .nav-tab {
+    float: none;
+    margin: 0;
+    padding: 0 0 0.65rem;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: none;
+    color: var(--uvu-detail-muted);
+    text-decoration: none;
+}
+.uvu-admin .nav-tab-active {
+    border-bottom-color: var(--uvu-detail-accent);
+    color: var(--uvu-detail-accent);
+}
+.uvu-admin a:not(.button):not(.nav-tab) { color: var(--uvu-detail-accent); }
+.uvu-admin :is(.button, .nav-tab, summary, input, textarea, select):focus-visible {
+    outline: 2px solid var(--uvu-detail-accent);
+    outline-offset: 2px;
+}
+.uvu-admin-card,
+.uvu-admin-hero {
+    min-width: 0;
+    border: 1px solid var(--uvu-detail-border);
+    border-radius: 12px;
+    background: #fff;
+}
+.uvu-admin-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.9rem;
+    margin-bottom: 1.1rem;
+    padding: 1.15rem 1.35rem;
+}
+.uvu-admin-hero > div { min-width: 0; }
+.uvu-admin-hero code { overflow-wrap: anywhere; }
+.uvu-admin-card-head,
+.uvu-admin-card-body,
+.uvu-admin-card-foot { padding: 1rem 1.3rem; }
+.uvu-admin-card-head { border-bottom: 1px solid #e9edf3; }
+.uvu-admin-card-foot {
+    border-top: 1px solid #e9edf3;
+    border-radius: 0 0 12px 12px;
+    background: #fafbfd;
+}
+.uvu-admin-card-head h2,
+.uvu-admin-hero h2,
+.uvu-admin-sync-card h3 {
+    margin: 0;
+    color: var(--uvu-detail-text);
+    font-size: 19px;
+    line-height: 1.3;
+}
+.uvu-admin-hero h2 { font-size: 21px; }
+.uvu-admin-card-head p,
+.uvu-admin-hero p,
+.uvu-admin-sync-card p {
+    margin: 0.3rem 0 0;
+    color: var(--uvu-detail-muted);
+}
+.uvu-admin-grid,
+.uvu-admin-stack { display: grid; gap: 1.1rem; }
+.uvu-admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.uvu-admin-wide-left { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.uvu-admin-three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+.uvu-admin-sync-card { display: flex; flex-direction: column; }
+.uvu-admin-sync-card .uvu-admin-card-body { flex: 1; padding-top: 1.25rem; }
+.uvu-admin-sync-card .uvu-admin-card-foot { background: #fff; }
+.uvu-admin-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    margin-bottom: 0.7rem;
+    border-radius: 8px;
+    background: #eaf0ff;
+    color: #294eb5;
+    font-size: 19px;
+    font-weight: 700;
+}
+.uvu-admin-narrow { max-width: 43rem; }
+.uvu-admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; }
+.uvu-admin-after-grid { margin-top: 1.1rem; }
+.uvu-admin-back { display: inline-block; margin-bottom: 0.7rem; font-weight: 600; text-decoration: none; }
+.uvu-admin-back:hover { text-decoration: underline; }
+.uvu-admin .button {
+    min-height: 36px;
+    padding: 0.2rem 0.75rem;
+    border-color: #b8c8ef;
+    border-radius: 6px;
+    background: #fff;
+    color: #2147a6;
+    font-weight: 600;
+    white-space: normal;
+}
+.uvu-admin .button:hover { background: #eff3ff; color: #173989; }
+.uvu-admin .button-primary { border-color: var(--uvu-detail-accent); background: var(--uvu-detail-accent); color: #fff; }
+.uvu-admin .button-primary:hover { background: #183ca5; color: #fff; }
+.uvu-admin-fields,
+.uvu-admin-filters,
+.uvu-admin-checks { display: grid; gap: 0.8rem 0.9rem; min-width: 0; }
+.uvu-admin-fields,
+.uvu-admin-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.uvu-admin-filters { grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 0.85fr) auto; align-items: end; }
+.uvu-admin-single { grid-template-columns: minmax(0, 1fr); }
+.uvu-admin-full { grid-column: 1 / -1; }
+.uvu-admin-field,
+.uvu-admin-fields > label,
+.uvu-admin-filters > label { display: grid; align-content: start; min-width: 0; gap: 0.3rem; }
+.uvu-admin-field > label,
+.uvu-admin-fields > label,
+.uvu-admin-filters > label,
+.uvu-admin-checks legend { font-weight: 600; }
+.uvu-admin-fields :is(input:not([type="hidden"]):not([type="checkbox"]), select, textarea),
+.uvu-admin-filters :is(input:not([type="hidden"]), select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 36px;
+    margin: 0;
+    border: 1px solid #c9d3df;
+    border-radius: 6px;
+    font-weight: 400;
+}
+.uvu-admin-fields textarea { resize: vertical; }
+.uvu-admin :is(.uvu-admin-field, .uvu-admin-fields) p { margin: 0; }
+.uvu-admin-checks { gap: 0.55rem 0.8rem; }
+.uvu-admin-checks legend { padding: 0; margin-bottom: 0.5rem; }
+.uvu-admin-checks label { display: flex; align-items: flex-start; gap: 0.45rem; line-height: 1.45; }
+.uvu-admin-checks input[type="checkbox"] { flex: none; margin: 0.1rem 0 0; }
+.uvu-admin-disclosure {
+    margin-top: 0.15rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid #e9edf3;
+}
+.uvu-admin-disclosure summary { color: var(--uvu-detail-accent); font-weight: 600; cursor: pointer; }
+.uvu-admin-disclosure fieldset { margin-top: 0.75rem; }
+.uvu-admin-scroll { overflow-x: auto; }
+.uvu-admin-table.widefat { width: 100%; border: 0; box-shadow: none; }
+.uvu-admin-table.widefat :is(th, td) {
+    padding: 0.72rem 1.05rem;
+    border-bottom: 1px solid #e9edf3;
+    color: var(--uvu-detail-text);
+    text-align: left;
+    vertical-align: middle;
+}
+.uvu-admin-table.widefat thead th { background: #f8fafd; color: #46566b; font-size: 12px; font-weight: 650; }
+.uvu-admin-table.widefat tbody tr:nth-child(odd) { background: #fff; }
+.uvu-admin-table.widefat tbody tr:hover { background: #fafcff; }
+.uvu-admin-table.widefat tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.uvu-admin-table th[scope="row"] { min-width: 8rem; }
+.uvu-admin-table a { white-space: nowrap; }
+.uvu-admin-table .uvu-admin-muted { display: block; }
+.uvu-admin-muted { color: var(--uvu-detail-muted); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.uvu-admin-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+    background: #eef1f5;
+    color: #465363;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.uvu-admin-badge::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
+.uvu-admin-badge.is-success { background: #e7f5ee; color: #156248; }
+.uvu-admin-badge.is-warning { background: #fff2d9; color: #794a05; }
+.uvu-admin-badge.is-progress { background: #eaf0ff; color: #294eb5; }
+.uvu-admin-badge.is-error { background: #fceaea; color: #9d2727; }
+.uvu-admin-progress { white-space: nowrap; }
+.uvu-admin-progress progress { width: 5rem; height: 0.45rem; margin-right: 0.45rem; vertical-align: middle; accent-color: var(--uvu-detail-accent); }
+.uvu-admin-card > .notice { margin: 0.75rem 1.3rem; }
+@media (max-width: 1150px) {
+    .uvu-admin-card-head, .uvu-admin-card-body, .uvu-admin-card-foot { padding-inline: 1rem; }
+    .uvu-admin-card-head h2, .uvu-admin-sync-card h3 { font-size: 17px; }
+}
+@media (max-width: 1050px) {
+    .uvu-admin-three { grid-template-columns: minmax(0, 1fr); }
+    .uvu-admin-icon { float: left; margin: 0 0.7rem 0 0; }
+}
+@media (max-width: 860px) {
+    .uvu-admin-grid { grid-template-columns: minmax(0, 1fr); }
+    .uvu-admin-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .uvu-admin-filters > label:first-of-type { grid-column: 1 / -1; }
+    .uvu-admin-filters .button { justify-self: start; }
+}
+@media (max-width: 600px) {
+    .uvu-admin-fields { grid-template-columns: minmax(0, 1fr); }
+    .uvu-admin-hero { flex-direction: column; align-items: flex-start; padding: 1rem; }
+    .uvu-admin .nav-tab-wrapper { gap: 0.6rem 0.85rem; }
+}
