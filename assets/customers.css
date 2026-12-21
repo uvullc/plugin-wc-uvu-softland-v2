@@ -1,0 +1,95 @@
+.uvu-customer-admin .uvu-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+.uvu-customer-admin .uvu-filters label {
+    display: grid;
+    gap: 0.25rem;
+}
+.uvu-customer-admin .uvu-filters :is(input, select, .button) {
+    box-sizing: border-box;
+    min-height: 32px;
+    margin: 0;
+}
+.uvu-customer-admin .uvu-table-scroll {
+    overflow-x: auto;
+}
+.uvu-customer-admin :is(.form-table select, #uvu-customer-fields input, #uvu-customer-fields select) {
+    box-sizing: border-box;
+    width: min(100%, 28rem);
+    max-width: 100%;
+}
+.uvu-customer-admin #uvu-customer-fields label {
+    display: block;
+}
+.uvu-customer-admin .uvu-location-table :is(td, th) {
+    vertical-align: middle;
+}
+.uvu-customer-admin .uvu-location-table td label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+.uvu-customer-admin .uvu-location-table td input {
+    margin: 0;
+}
+.uvu-activity-picker {
+    position: relative;
+}
+.uvu-activity-picker .input-text {
+    box-sizing: border-box;
+    width: 100%;
+}
+.uvu-activity-options {
+    position: absolute;
+    inset: 100% auto auto 0;
+    z-index: 12;
+    box-sizing: border-box;
+    width: 100%;
+    max-height: 15rem;
+    overflow: auto;
+    margin: 0;
+    padding: 0.25rem 0;
+    list-style: none;
+    background: #fff;
+    color: #1d2327;
+    border: 1px solid #949494;
+    border-radius: 3px;
+    box-shadow: 0 0.25rem 0.65rem #0002;
+}
+.uvu-customer-admin .uvu-activity-options {
+    width: min(100%, 28rem);
+}
+.uvu-activity-options li {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    overflow-wrap: anywhere;
+}
+.uvu-activity-options [role="option"] {
+    cursor: pointer;
+}
+.uvu-activity-options [role="option"]:hover,
+.uvu-activity-options .is-active {
+    background: #e9f0f7;
+}
+.uvu-activity-options[hidden],
+#uvu-customer-fields .uvu-activity-native[hidden] {
+    display: none;
+}
+#uvu-customer-fields :is(.input-text, select) {
+    max-width: 100%;
+}
+#uvu-customer-fields [data-uvu-activity][hidden] {
+    display: none;
+}
+#uvu-customer-fields .uvu-required,
+.woocommerce-form-register .required,
+.uvu-required-note .uvu-required {
+    color: #b32d2e;
+}
+.uvu-required-note {
+    font-size: 0.9em;
+}

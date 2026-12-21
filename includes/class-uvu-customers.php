@@ -7,11 +7,13 @@ final class UVU_Customers {
     private const STATUS = '_uvu_customer_sync_status';
     public const STATE = '_uvu_customer_sync_state';
     private const ENABLED = 'uvu_customer_registration_enabled';
+    private const HIDDEN_LOCATIONS = 'uvu_customer_hidden_locations';
     private const JOB = 'uvu_softland_register_customer';
     private const GROUP = 'uvu-softland';
 
     public static function register(): void {
-        add_action('woocommerce_register_form', [self::class, 'registration_fields']);
+        add_action('woocommerce_register_form_start', [self::class, 'registration_fields']);
+        add_action('woocommerce_register_form_end', [self::class, 'registration_note']);
         add_filter('woocommerce_registration_errors', [self::class, 'registration_errors'], 10, 3);
         add_action('woocommerce_created_customer', [self::class, 'customer_created']);
         add_action('wp_enqueue_scripts', [self::class, 'enqueue_registration']);
@@ -21,10 +23,51 @@ final class UVU_Customers {
         add_action('admin_menu', [UVU_Customers_Admin::class, 'menu']);
         add_action('admin_post_uvu_customer_manage', [UVU_Customers_Admin::class, 'save']);
         add_action('admin_post_uvu_customer_settings', [UVU_Customers_Admin::class, 'save_settings']);
+        add_action('admin_post_uvu_customer_locations', [UVU_Customers_Admin::class, 'save_locations']);
     }
 
     public static function enabled(): bool { return (bool) get_option(self::ENABLED, false); }
     public static function enable(bool $enabled): void { update_option(self::ENABLED, $enabled, false); }
+
+    public static function hidden_locations(): array {
+        return (array) self::stored_locations() + ['regions' => [], 'communes' => []];
+    }
+
+    public static function stored_locations() { return get_option(self::HIDDEN_LOCATIONS, false); }
+
+    public static function commune_key(array $item): string {
+        return rawurlencode((string) $item['region_code']) . '/' . rawurlencode((string) $item['code']);
+    }
+
+    public static function save_hidden_locations(array $settings, $previous): bool {
+        if ($settings === $previous) return true;
+        global $wpdb;
+        $serialized = maybe_serialize($settings);
+        // Compare the stored value so overlapping saves cannot overwrite another region's edits.
+        $changed = $previous === false
+            ? $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'no')",
+                self::HIDDEN_LOCATIONS, $serialized))
+            : $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
+                $serialized, self::HIDDEN_LOCATIONS, maybe_serialize($previous)));
+        wp_cache_delete(self::HIDDEN_LOCATIONS, 'options');
+        wp_cache_delete('notoptions', 'options');
+        wp_cache_delete('alloptions', 'options');
+        return $changed === 1;
+    }
+
+    public static function visible_catalogs(array $catalogs, array $hidden): array {
+        $regions = array_map('strval', array_column($catalogs['regions'] ?? [], 'code'));
+        $catalogs['communes'] = array_values(array_filter($catalogs['communes'] ?? [], static function ($item) use ($hidden, $regions) {
+            return in_array((string) $item['region_code'], $regions, true)
+                && !in_array((string) $item['region_code'], $hidden['regions'], true)
+                && !in_array(self::commune_key($item), $hidden['communes'], true);
+        }));
+        $available = array_map('strval', array_column($catalogs['communes'], 'region_code'));
+        $catalogs['regions'] = array_values(array_filter($catalogs['regions'] ?? [], static function ($item) use ($available) {
+            return in_array((string) $item['code'], $available, true);
+        }));
+        return $catalogs;
+    }
 
     public static function api(string $method, string $path, ?array $payload = null) {
         $connection = UVU_Products_Api::connection();
@@ -44,10 +87,44 @@ final class UVU_Customers {
         $body = json_decode($raw, true);
         if ($code === 200 && is_array($body)) return $body;
         if ($code === 200 && $method === 'GET' && $path === 'settings' && in_array(trim($raw), ['', 'null'], true)) return null;
+        if ($path === 'commercial-catalogs') return self::commercial_error($code, is_array($body) ? $body : []);
         if ($code === 403) return new WP_Error('uvu_customer_forbidden', 'La API key requiere los permisos de clientes CUSTOMER_LOOKUP y CUSTOMER_WRITE.', $code);
         $message = in_array($code, [400, 409], true) && is_string($body['message'] ?? null)
             ? $body['message'] : 'No se pudo completar la operación de clientes en Softland.';
         return new WP_Error('uvu_customer_api', $message, $code);
+    }
+
+    private static function commercial_error(int $code, array $body): WP_Error {
+        $reason = is_string($body['reason'] ?? null) ? $body['reason'] : '';
+        $messages = [
+            'CUSTOMER_TICKET_UNAVAILABLE' => 'API 1 no pudo emitir el permiso interno para consultar Softland.',
+            'CUSTOMER_TICKET_DENIED' => 'API 1 rechazó la consulta para la tienda y su conexión Softland.',
+            'API2_UNREACHABLE' => 'API 1 no pudo conectarse a API 2.',
+            'API2_TIMEOUT' => 'API 2 no respondió dentro del plazo.',
+            'API2_HTTP_ERROR' => 'API 2 rechazó la consulta.',
+            'API2_INVALID_RESPONSE' => 'API 2 devolvió una respuesta inesperada.',
+            'LOGIN_FAILED' => 'SQL Server rechazó el inicio de sesión de la conexión Softland.',
+            'TLS_FAILED' => 'Falló la validación TLS de la conexión con SQL Server.',
+            'TIMEOUT' => 'La consulta a SQL Server superó el plazo.',
+            'BUSY' => 'API 2 está ocupada. Intenta nuevamente.',
+            'KEY_UNAVAILABLE' => 'API 2 no pudo abrir las credenciales de esta conexión Softland.',
+            'PROBE_FAILED' => 'Falló la consulta a la base Softland.',
+        ];
+        $statuses = [
+            401 => 'API 1 rechazó la API key de la tienda.',
+            403 => 'La API key de la tienda necesita el permiso CUSTOMER_LOOKUP.',
+            404 => 'La URL configurada no expone la ruta de listas comerciales. Revisa la versión desplegada de API 1.',
+            409 => 'API 1 no pudo resolver la conexión Softland de la tienda.',
+            429 => 'API 1 está limitando las consultas. Intenta nuevamente.',
+        ];
+        $message = $messages[$reason] ?? $statuses[$code] ?? 'No se pudo consultar la ficha comercial.';
+        $correlation = $body['correlation_id'] ?? null;
+        if (is_string($correlation) && wp_is_uuid($correlation)) $message .= ' Correlación: ' . $correlation . '.';
+        $upstream = $body['upstream_status'] ?? null;
+        if ($reason === 'API2_HTTP_ERROR' && is_int($upstream)) $message .= ' HTTP de API 2: ' . $upstream . '.';
+        $number = $body['sql_number'] ?? null;
+        if (is_int($number) && $number > 0) $message .= ' Código SQL Server: ' . $number . '.';
+        return new WP_Error('uvu_commercial_catalogs', $message . ' HTTP de API 1: ' . $code . '.', $code);
     }
 
     public static function catalogs() {
@@ -71,7 +148,7 @@ final class UVU_Customers {
 
     public static function format_rut(string $value): string {
         $value = strtoupper(trim($value));
-        if (!preg_match('/\A(?:[1-9][0-9]{0,7}-?[0-9K]|[1-9][0-9]?(?:\.[0-9]{3}){2}-[0-9K])\z/', $value)) return '';
+        if (!preg_match('/\A(?:[1-9][0-9]{0,7}-?[0-9K]|(?:[1-9][0-9]{0,2}\.[0-9]{3}|[1-9][0-9]?(?:\.[0-9]{3}){2})-[0-9K])\z/', $value)) return '';
         $compact = str_replace(['.', '-'], '', $value);
         $body = substr($compact, 0, -1);
         $dv = substr($compact, -1);
@@ -104,6 +181,9 @@ final class UVU_Customers {
         if ($length($name) > 120 || $length($profile['business_name']) > 120 || $length($profile['address']) > 200
             || $length($profile['email']) > 150 || $length($profile['phone']) > 40) $errors[] = 'Uno de los campos supera el largo permitido.';
         if (is_array($catalogs)) {
+            if ($profile['region_code'] && !self::catalog_contains($catalogs['regions'], $profile['region_code'])) {
+                $errors[] = 'Selecciona una región disponible.';
+            }
             if ($profile['commune_code'] && !self::catalog_contains($catalogs['communes'], $profile['commune_code'], $profile['region_code'])) {
                 $errors[] = 'La comuna debe pertenecer a la región seleccionada.';
             }
@@ -145,14 +225,11 @@ final class UVU_Customers {
         if (is_wp_error($catalogs)) $catalogs = [];
         $profile = self::posted_profile($_POST, self::text($_POST, 'email'));
         wp_nonce_field('uvu_customer_registration', 'uvu_customer_registration_nonce');
-        self::fields($profile, $catalogs, true);
-        echo '<p><button type="button" class="button" id="uvu-request-prefill">Buscar datos por RUT</button></p>';
-        echo '<p id="uvu-prefill-code-row" hidden><label for="uvu-prefill-code">Código enviado al correo</label> '
-            . '<input id="uvu-prefill-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"> '
-            . '<button class="button" type="button" id="uvu-confirm-prefill">Verificar y cargar datos</button></p>';
-        echo '<p id="uvu-prefill-status" role="status" aria-live="polite"></p>';
-        echo '<input type="hidden" name="uvu_verified_token" id="uvu_verified_token" value="'
-            . esc_attr(self::text($_POST, 'uvu_verified_token')) . '">';
+        self::fields($profile, self::visible_catalogs($catalogs, self::hidden_locations()), true);
+    }
+
+    public static function registration_note(): void {
+        if (self::enabled()) echo '<p class="uvu-required-note"><span aria-hidden="true" class="uvu-required">*</span> Indica un campo obligatorio.</p>';
     }
 
     public static function fields(array $profile, array $catalogs, bool $required): void {
@@ -161,7 +238,8 @@ final class UVU_Customers {
             'last_name' => ['Apellido del contacto', 60, true], 'business_name' => ['Razón social', 120, false]] as $key => $spec) {
             self::input_field($key, $spec[0], $profile[$key], $spec[1], $required && $spec[2]);
         }
-        self::select('activity_code', 'Giro', $catalogs['activities'] ?? [], $profile['activity_code'], false);
+        self::select('activity_code', 'Giro', $catalogs['activities'] ?? [], $profile['activity_code'],
+            $required && $profile['business_name'] !== '', $required && $profile['business_name'] === '');
         self::select('region_code', 'Región', $catalogs['regions'] ?? [], $profile['region_code'], $required);
         self::select('commune_code', 'Comuna', $catalogs['communes'] ?? [], $profile['commune_code'], $required);
         self::input_field('address', 'Dirección', $profile['address'], 200, $required);
@@ -171,21 +249,27 @@ final class UVU_Customers {
 
     private static function input_field(string $field, string $label, string $value, int $max, bool $required): void {
         $id = 'uvu_' . $field;
-        echo '<p class="form-row form-row-wide"><label for="' . esc_attr($id) . '">' . esc_html($label) . '</label>'
+        echo '<p class="form-row form-row-wide"><label for="' . esc_attr($id) . '">' . esc_html($label)
+            . ($required ? ' <span class="uvu-required" aria-hidden="true">*</span>' : '') . '</label>'
             . '<input class="input-text" id="' . esc_attr($id) . '" name="' . esc_attr($id) . '" maxlength="' . $max
-            . '" value="' . esc_attr($value) . '"' . ($required ? ' required' : '') . '></p>';
+            . '" value="' . esc_attr($value) . '"' . ($required ? ' required' : '') . '>';
+        if ($field === 'rut') echo '<small id="uvu-prefill-status" role="status" aria-live="polite"></small>';
+        echo '</p>';
     }
 
-    private static function select(string $field, string $label, array $options, string $value, bool $required): void {
+    private static function select(string $field, string $label, array $options, string $value, bool $required, bool $hide = false): void {
         $id = 'uvu_' . $field;
-        echo '<p class="form-row form-row-wide"' . ($field === 'activity_code' ? ' data-uvu-activity' : '') . '>'
-            . '<label for="' . esc_attr($id) . '">' . esc_html($label) . '</label><select id="' . esc_attr($id)
+        $activity = $field === 'activity_code';
+        echo '<div class="form-row form-row-wide"' . ($activity ? ' data-uvu-activity' : '') . ($hide ? ' hidden' : '') . '>'
+            . '<label for="' . esc_attr($id) . '">' . esc_html($label)
+            . ($required || $activity ? ' <span class="uvu-required" aria-hidden="true">*</span>' : '') . '</label>';
+        echo '<select id="' . esc_attr($id)
             . '" name="' . esc_attr($id) . '"' . ($required ? ' required' : '') . '><option value="">Selecciona</option>';
         foreach ($options as $item) {
             echo '<option value="' . esc_attr($item['code']) . '"' . selected($value, (string) $item['code'], false)
                 . (isset($item['region_code']) ? ' data-region="' . esc_attr($item['region_code']) . '"' : '') . '>' . esc_html($item['name']) . '</option>';
         }
-        echo '</select></p>';
+        echo '</select></div>';
     }
 
     public static function enqueue_registration(): void {
@@ -193,7 +277,9 @@ final class UVU_Customers {
     }
 
     public static function enqueue(): void {
-        wp_enqueue_script('uvu-customer-registration', plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php') . 'assets/customers.js', [], '0.2.0', true);
+        $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
+        wp_enqueue_style('uvu-customer-registration', $base . 'assets/customers.css', [], '0.2.4');
+        wp_enqueue_script('uvu-customer-registration', $base . 'assets/customers.js', [], '0.2.4', true);
         wp_localize_script('uvu-customer-registration', 'uvuCustomers', ['url' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('uvu_customer_prefill')]);
     }
 
@@ -204,7 +290,12 @@ final class UVU_Customers {
             return $errors;
         }
         $profile = self::posted_profile($_POST, $email);
-        foreach (self::validate($profile, self::catalogs(), true) as $index => $error) $errors->add('uvu_customer_' . $index, $error);
+        $catalogs = self::catalogs();
+        if (is_wp_error($catalogs)) {
+            $errors->add('uvu_customer_catalogs', 'No pudimos validar las regiones y comunas. Intenta nuevamente.');
+            return $errors;
+        }
+        foreach (self::validate($profile, self::visible_catalogs($catalogs, self::hidden_locations()), true) as $index => $error) $errors->add('uvu_customer_' . $index, $error);
         return $errors;
     }
 
@@ -214,15 +305,6 @@ final class UVU_Customers {
         $user = get_userdata($id);
         if (!$user) return;
         $profile = self::posted_profile($_POST, $user->user_email);
-        $token = self::text($_POST, 'uvu_verified_token');
-        if (preg_match('/\A[a-f0-9]{48}\z/', $token)) {
-            $proof_key = 'uvu_email_proof_' . $token;
-            $proof = get_transient($proof_key);
-            if ($proof === [$profile['email'], $profile['rut']]) {
-                $profile['verified_identity'] = $proof;
-                delete_transient($proof_key);
-            }
-        }
         self::save_profile($id, $profile);
         update_user_meta($id, 'first_name', $profile['first_name']);
         update_user_meta($id, 'last_name', $profile['last_name']);
@@ -264,40 +346,31 @@ final class UVU_Customers {
     public static function prefill(): void {
         check_ajax_referer('uvu_customer_prefill', 'nonce');
         if (!self::enabled()) wp_send_json_error(['message' => 'La consulta por RUT no está habilitada.'], 404);
-        $email = strtolower(sanitize_email(self::text($_POST, 'email')));
         $rut = self::format_rut(self::text($_POST, 'rut'));
-        if (!$rut || !is_email($email)) wp_send_json_error(['message' => 'Completa el RUT y correo para consultar.'], 400);
-        $seed = hash_hmac('sha256', $email . '|' . $rut, wp_salt('nonce'));
-        $key = 'uvu_rut_' . substr($seed, 0, 30);
-        $pin = self::text($_POST, 'code');
-        if (!$pin) {
-            $mail_limit = 'uvu_rut_mail_' . substr(hash_hmac('sha256', $email, wp_salt('nonce')), 0, 30);
-            $ip_limit = 'uvu_rut_ip_' . substr(hash_hmac('sha256', self::text($_SERVER, 'REMOTE_ADDR'), wp_salt('nonce')), 0, 30);
-            $count = (int) get_transient($ip_limit);
-            if (get_transient($mail_limit) || $count >= 8) wp_send_json_error(['message' => 'Espera antes de pedir otro código.'], 429);
-            set_transient($mail_limit, true, MINUTE_IN_SECONDS);
-            set_transient($ip_limit, $count + 1, 10 * MINUTE_IN_SECONDS);
-            $code = (string) random_int(100000, 999999);
-            set_transient($key, ['hash' => hash_hmac('sha256', $code, wp_salt('nonce')), 'tries' => 0], 10 * MINUTE_IN_SECONDS);
-            if (!wp_mail($email, 'Código de consulta de RUT', 'Tu código para consultar los datos de registro es ' . $code . '.')) {
-                delete_transient($key);
-                wp_send_json_error(['message' => 'No se pudo enviar el código. Puedes completar tus datos manualmente.'], 503);
+        if (!$rut) wp_send_json_error(['message' => 'Ingresa un RUT válido.'], 400);
+
+        $bucket = 'uvu_rut_lookup_' . substr(hash_hmac('sha256', self::text($_SERVER, 'REMOTE_ADDR'), wp_salt('nonce')), 0, 32);
+        $count = (int) get_transient($bucket);
+        if ($count >= 12) wp_send_json_error(['message' => 'Espera un momento o completa el formulario manualmente.'], 429);
+        set_transient($bucket, $count + 1, MINUTE_IN_SECONDS);
+
+        $result = self::api('POST', 'lookup', ['rut' => $rut, 'public_prefill' => true]);
+        if (is_wp_error($result)) wp_send_json_error(['message' => 'Softland no está disponible. Puedes completar los datos manualmente.'], 503);
+        $profile = [];
+        if (isset($result['profile']) && is_array($result['profile'])) {
+            $catalogs = self::catalogs();
+            if (is_array($catalogs)) {
+                $visible = self::visible_catalogs($catalogs, self::hidden_locations());
+                $region = (string) ($result['profile']['region_code'] ?? '');
+                $commune = (string) ($result['profile']['commune_code'] ?? '');
+                $activity = (string) ($result['profile']['activity_code'] ?? '');
+                if (self::catalog_contains($visible['regions'], $region)) {
+                    $profile['region_code'] = $region;
+                    if (self::catalog_contains($visible['communes'], $commune, $region)) $profile['commune_code'] = $commune;
+                }
+                if (self::catalog_contains($visible['activities'], $activity)) $profile['activity_code'] = $activity;
             }
-            wp_send_json_success(['sent' => true]);
         }
-        $verification = get_transient($key);
-        if (!is_array($verification) || $verification['tries'] >= 5) wp_send_json_error(['message' => 'Solicita un código nuevo.'], 400);
-        if (!hash_equals($verification['hash'], hash_hmac('sha256', $pin, wp_salt('nonce')))) {
-            $verification['tries']++;
-            set_transient($key, $verification, 5 * MINUTE_IN_SECONDS);
-            wp_send_json_error(['message' => 'El código es incorrecto.'], 400);
-        }
-        delete_transient($key);
-        $token = bin2hex(random_bytes(24));
-        set_transient('uvu_email_proof_' . $token, [$email, $rut], 15 * MINUTE_IN_SECONDS);
-        $result = self::api('POST', 'lookup', ['rut' => $rut, 'verified_email' => $email]);
-        if (is_wp_error($result)) wp_send_json_error(['message' => 'La consulta está indisponible. Puedes completar tus datos manualmente.', 'token' => $token], 503);
-        $result['token'] = $token;
-        wp_send_json_success($result);
+        wp_send_json_success(['profile' => $profile ?: null]);
     }
 }
