@@ -28,6 +28,9 @@ final class UVU_Products_Admin {
         if (!current_user_can(self::CAPABILITY)) return;
         $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
         wp_enqueue_style('uvu-softland-menu', $base . 'assets/menu.css', [], '0.2.5');
+        if (in_array(self::input($_GET, 'page'), [self::PAGE, UVU_Customers_Admin::PAGE], true)) {
+            wp_enqueue_style('uvu-softland-admin', $base . 'assets/admin.css', [], '0.2.10');
+        }
     }
 
     public static function url(string $tab, array $parameters = []): string {
@@ -45,7 +48,7 @@ final class UVU_Products_Admin {
         if (!isset($tabs[$tab])) {
             $tab = empty($connection['key']) && isset($tabs['connection']) ? 'connection' : 'catalog';
         }
-        echo '<div class="wrap"><h1>Productos Softland</h1><nav class="nav-tab-wrapper" aria-label="Productos Softland">';
+        echo '<div class="wrap uvu-admin"><h1>Productos Softland</h1><nav class="nav-tab-wrapper" aria-label="Productos Softland">';
         foreach ($tabs as $key => $label) {
             $class = $tab === $key ? 'nav-tab nav-tab-active' : 'nav-tab';
             $current = $tab === $key ? ' aria-current="page"' : '';

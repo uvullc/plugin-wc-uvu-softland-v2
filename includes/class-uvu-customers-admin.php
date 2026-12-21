@@ -3,7 +3,7 @@
 defined('ABSPATH') || exit;
 
 final class UVU_Customers_Admin {
-    private const PAGE = 'uvu-softland-customers';
+    public const PAGE = 'uvu-softland-customers';
     private const CAPABILITY = 'manage_woocommerce';
     private const COMMERCIAL = ['condition' => 'Condición de venta', 'category' => 'Categoría', 'channel' => 'Canal',
         'salesperson' => 'Vendedor', 'price_list' => 'Lista de precios', 'zone' => 'Zona', 'payment' => 'Condición de pago'];
@@ -42,7 +42,8 @@ final class UVU_Customers_Admin {
         if (current_user_can('manage_options')) $tabs += ['settings' => 'Configuración', 'locations' => 'Regiones y comunas'];
         $requested = UVU_Customers::text($_GET, 'tab');
         $tab = isset($tabs[$requested]) ? $requested : 'accounts';
-        echo '<div class="wrap uvu-customer-admin"><h1>Clientes Softland</h1>';
+        $customer_id = absint(UVU_Customers::text($_GET, 'customer_id'));
+        echo '<div class="wrap uvu-admin uvu-customer-admin"><h1>Clientes Softland</h1>';
         $notice = get_transient('uvu_customer_admin_' . get_current_user_id());
         if (is_array($notice)) {
             delete_transient('uvu_customer_admin_' . get_current_user_id());
@@ -55,7 +56,6 @@ final class UVU_Customers_Admin {
                 . ' href="' . esc_url(self::url(['tab' => $key])) . '">' . esc_html($label) . '</a>';
         }
         echo '</nav>';
-        $customer_id = absint(UVU_Customers::text($_GET, 'customer_id'));
         if ($tab === 'settings') self::settings();
         elseif ($tab === 'locations') self::locations();
         elseif ($customer_id) self::details(self::customer($customer_id));
@@ -101,106 +101,218 @@ final class UVU_Customers_Admin {
             }
         }
         if ($filter === 'REVIEW') $query['meta_query'][] = ['key' => UVU_Customers::STATE, 'value' => 'REVIEW_REQUIRED'];
-        if ($filter === 'QUEUED') $query['meta_query'][] = ['key' => UVU_Customers::STATE, 'value' => ['PENDING','RETRY_PENDING'], 'compare' => 'IN'];
+        if ($filter === 'QUEUED') $query['meta_query'][] = ['key' => UVU_Customers::STATE, 'value' => ['PENDING','RUNNING','RETRY_PENDING'], 'compare' => 'IN'];
         $users = new WP_User_Query($query);
         $accounts = $users->get_results();
-        $links = $accounts ? UVU_Customers::api('POST', 'links', ['ids' => array_map('intval', wp_list_pluck($accounts, 'ID'))]) : [];
+        $ids = $accounts ? array_map('intval', wp_list_pluck($accounts, 'ID')) : [];
+        $links = $ids ? UVU_Customers::api('POST', 'links', ['ids' => $ids]) : [];
+        self::refresh_statuses($ids);
         $lookup_failed = is_wp_error($links);
         if ($lookup_failed) {
             UVU_Products_View::notice($links->get_error_message(), true);
             $links = [];
         }
         $by_id = array_column((array) $links, null, 'customer_id');
-        echo '<form method="get" class="uvu-filters"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '">'
+        echo '<section class="uvu-admin-card"><header class="uvu-admin-card-head"><h2>Cuentas de WooCommerce</h2></header>'
+            . '<form method="get" class="uvu-admin-card-body uvu-admin-filters"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '">'
             . '<label>Nombre, correo o RUT <input name="s" type="search" value="' . esc_attr($search) . '"></label>'
             . '<label>Auxiliar <input name="auxiliary" maxlength="64" value="' . esc_attr($auxiliary) . '"></label>'
             . '<label>Estado <select name="state">';
         foreach ($filters as $state => $label) echo '<option value="' . esc_attr($state) . '"' . selected($filter, $state, false) . '>' . esc_html($label) . '</option>';
         echo '</select></label>';
-        submit_button('Buscar', 'secondary', 'submit', false);
-        echo '</form><div class="uvu-table-scroll"><table class="widefat striped"><thead><tr><th scope="col">Cuenta</th><th scope="col">Correo</th>'
-            . '<th scope="col">RUT</th><th scope="col">Auxiliar</th><th scope="col">Contacto</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead><tbody>';
+        submit_button('Buscar', 'primary', 'submit', false);
+        echo '</form><div class="uvu-admin-scroll"><table class="widefat uvu-admin-table"><thead><tr><th scope="col">Cuenta</th>'
+            . '<th scope="col">RUT</th><th scope="col">Auxiliar</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead><tbody>';
         foreach ($accounts as $user) {
             $profile = UVU_Customers::profile($user);
             $link = $by_id[$user->ID] ?? [];
             $status = UVU_Customers::status((int) $user->ID);
             $state = $lookup_failed ? 'Sin verificar' : self::link_state($link,$status);
-            echo '<tr><td>' . esc_html($user->display_name) . '</td><td>' . esc_html($profile['email']) . '</td><td>'
-                . esc_html($profile['rut'] ?: '—') . '</td><td>' . esc_html($link['auxiliary_code'] ?? '—') . '</td><td>'
-                . esc_html($link ? (!empty($link['contact_ref']) ? 'Vinculado' : 'Pendiente') : '—') . '</td><td>'
-                . esc_html($state) . '</td><td><a href="' . esc_url(self::url(['customer_id' => $user->ID])) . '">Administrar vínculo</a></td></tr>';
+            echo '<tr><th scope="row"><strong>' . esc_html($user->display_name) . '</strong><span class="uvu-admin-muted">'
+                . esc_html($profile['email']) . '</span></th><td>' . esc_html($profile['rut'] ?: '—')
+                . '</td><td>' . esc_html($link['auxiliary_code'] ?? '—');
+            if ($link) echo '<span class="uvu-admin-muted">' . (!empty($link['contact_ref']) ? 'Contacto vinculado' : 'Contacto pendiente') . '</span>';
+            echo '</td><td>';
+            UVU_Products_View::badge($state, self::link_tone($state));
+            echo '</td><td><a href="' . esc_url(self::url(['customer_id' => $user->ID])) . '">Administrar vínculo</a></td></tr>';
         }
-        if (!$accounts) echo '<tr><td colspan="7">No se encontraron cuentas.</td></tr>';
-        echo '</tbody></table></div><p>';
-        $filter_args = ['s' => $search, 'state' => $filter, 'auxiliary' => $auxiliary];
-        if ($page > 1) echo '<a class="button" href="' . esc_url(self::url($filter_args + ['paged' => $page - 1])) . '">Anterior</a> ';
-        if ($page * 25 < $users->get_total()) echo '<a class="button" href="' . esc_url(self::url($filter_args + ['paged' => $page + 1])) . '">Siguiente</a>';
-        echo '</p>';
+        if (!$accounts) echo '<tr><td colspan="5">No se encontraron cuentas.</td></tr>';
+        echo '</tbody></table></div>';
+        $next = $page * 25 < $users->get_total();
+        if ($page > 1 || $next) {
+            $filter_args = ['s' => $search, 'state' => $filter, 'auxiliary' => $auxiliary];
+            echo '<nav class="uvu-admin-card-foot uvu-admin-actions" aria-label="Páginas de cuentas">';
+            if ($page > 1) echo '<a class="button" href="' . esc_url(self::url($filter_args + ['paged' => $page - 1])) . '">Anterior</a>';
+            if ($next) echo '<a class="button" href="' . esc_url(self::url($filter_args + ['paged' => $page + 1])) . '">Siguiente</a>';
+            echo '</nav>';
+        }
+        echo '</section>';
     }
 
     private static function link_state(array $link, array $status): string {
         if (($link['status'] ?? '') === 'ACTIVE' && !empty($link['contact_ref'])) return 'Vinculado';
-        return (['PENDING' => 'Pendiente de sincronización', 'RETRY_PENDING' => 'Reintento programado',
+        return (['PENDING' => 'Pendiente de sincronización', 'RUNNING' => 'Sincronizando', 'RETRY_PENDING' => 'Reintento programado',
             'REVIEW_REQUIRED' => 'Requiere revisión'][$status['state'] ?? ''] ?? ($link ? 'Contacto pendiente' : 'Sin vínculo'));
+    }
+
+    private static function link_tone(string $label): string {
+        return [
+            'Vinculado' => 'success', 'Requiere revisión' => 'warning', 'Contacto pendiente' => 'warning',
+            'Reintento programado' => 'progress', 'Pendiente de sincronización' => 'progress', 'Sincronizando' => 'progress',
+        ][$label] ?? 'neutral';
+    }
+
+    private static function refresh_statuses(array $ids): void {
+        if (!$ids) return;
+        $statuses = UVU_Customers::api('POST', 'registration-status', ['ids' => $ids], 3);
+        if (!is_array($statuses)) return;
+        foreach ($statuses as $status) {
+            if (isset($status['customer_id'])) UVU_Customers::refresh_status((int) $status['customer_id'], $status);
+        }
     }
 
     private static function details(WP_User $user): void {
         $id = (int) $user->ID;
         $profile = UVU_Customers::profile($user);
         $links = UVU_Customers::api('POST', 'links', ['ids' => [$id]]);
+        self::refresh_statuses([$id]);
         $status = UVU_Customers::status($id);
-        $catalogs = UVU_Customers::catalogs();
-        echo '<h2>' . esc_html($user->display_name) . '</h2><p>' . esc_html($user->user_email) . '</p>';
-        if (!empty($status['message'])) UVU_Products_View::notice($status['message'], true);
+        $link = is_wp_error($links) ? [] : ($links[0] ?? []);
+        echo '<div class="uvu-customer-detail">';
+        self::detail_heading($user, $link, $status, !is_wp_error($links));
         if (is_wp_error($links)) {
-            UVU_Products_View::notice($links->get_error_message(), true);
+            self::detail_notice($links->get_error_message());
+            echo '</div>';
             return;
         }
+        if (!empty($status['message']) && self::link_state($link, $status) !== 'Vinculado') {
+            self::detail_notice($status['message'], ($status['state'] ?? '') === 'RETRY_PENDING');
+        }
+
+        $catalogs = UVU_Customers::catalogs();
         if (is_wp_error($catalogs)) {
-            UVU_Products_View::notice($catalogs->get_error_message(), true);
+            self::detail_notice($catalogs->get_error_message());
             $catalogs = [];
         }
         $catalogs = UVU_Customers::visible_catalogs($catalogs, UVU_Customers::hidden_locations());
-        $link = $links[0] ?? [];
-        if ($link) echo '<p>Auxiliar vinculado: <strong>' . esc_html($link['auxiliary_code']) . '</strong> · '
-            . esc_html($link['status'] === 'ACTIVE' ? 'Contacto vinculado' : 'Contacto pendiente') . '</p>';
-        echo '<p>Sincronización: ' . esc_html(self::link_state($link,$status)) . '</p>';
-        if (!empty($status['updated_at'])) echo '<p class="description">Último cambio de estado: ' . esc_html(wp_date('d/m/Y H:i', (int) $status['updated_at'])) . '</p>';
+        echo '<div class="uvu-customer-detail-grid">';
+        self::profile_panel($id, $profile, $catalogs, $link, $status);
+        self::link_panel($id, UVU_Customers::format_rut($profile['rut']), $link);
+        echo '</div></div>';
+    }
+
+    private static function detail_notice(string $message, bool $warning = false): void {
+        echo '<div class="notice inline ' . ($warning ? 'notice-warning' : 'notice-error') . '"><p>'
+            . esc_html($message) . '</p></div>';
+    }
+
+    private static function detail_heading(WP_User $user, array $link, array $status, bool $verified): void {
+        $name = $user->display_name ?: $user->user_email;
+        preg_match_all('/(?:^|\s)([\p{L}\p{N}])/u', $name, $letters);
+        $initials = implode('', array_slice($letters[1] ?? [], 0, 2));
+        $initials = function_exists('mb_strtoupper') ? mb_strtoupper($initials, 'UTF-8') : strtoupper($initials);
+        $label = $verified ? self::link_state($link, $status) : 'Sin verificar';
+        $tone = self::link_tone($label);
+        $history = [];
+        if (!empty($status['updated_at'])) $history[] = wp_date('d/m/Y H:i', (int) $status['updated_at']);
+        $attempts = (int) ($status['attempts'] ?? 0);
+        if ($attempts > 0) $history[] = $attempts === 1 ? '1 intento' : $attempts . ' intentos';
+
+        echo '<a class="uvu-customer-back" href="' . esc_url(self::url()) . '">← Volver a cuentas</a>'
+            . '<header class="uvu-customer-summary"><div class="uvu-customer-identity">'
+            . '<span class="uvu-customer-initials" aria-hidden="true">' . esc_html($initials ?: 'UVU') . '</span><div>'
+            . '<h2>' . esc_html($name) . '</h2><p>' . esc_html($user->user_email) . '</p></div></div>'
+            . '<div class="uvu-customer-state"><span class="uvu-customer-badge is-' . esc_attr($tone) . '">'
+            . ($tone === 'success' ? '<span aria-hidden="true">✓</span> ' : '') . esc_html($label) . '</span>';
+        if ($history) echo '<p>' . esc_html(implode(' · ', $history)) . '</p>';
+        echo '</div></header>';
+    }
+
+    private static function profile_panel(int $id, array $profile, array $catalogs, array $link, array $status): void {
+        echo '<section class="uvu-customer-card" aria-labelledby="uvu-profile-heading"><div class="uvu-customer-card-head">'
+            . '<h3 id="uvu-profile-heading">Ficha del cliente</h3><p>Datos de la cuenta en WooCommerce</p></div>';
         self::form('uvu_customer_manage');
-        echo '<input type="hidden" name="customer_id" value="' . esc_attr($id) . '">';
-        echo '<input type="hidden" name="expected_id" value="' . esc_attr($link['id'] ?? '') . '">';
-        UVU_Customers::fields($profile, $catalogs, false);
+        echo '<input type="hidden" name="customer_id" value="' . esc_attr($id) . '">'
+            . '<input type="hidden" name="expected_id" value="' . esc_attr($link['id'] ?? '') . '">';
+        UVU_Customers::fields($profile, $catalogs, false, true);
+        echo '<div class="uvu-customer-card-foot"><div class="uvu-customer-actions">';
         submit_button('Guardar ficha en WordPress', 'secondary', 'profile', false);
-        if ($link) {
-            echo ' ';
-            submit_button('Guardar y actualizar auxiliar en Softland', 'primary', 'update_auxiliary', false);
-            echo '<p class="description">La actualización a Softland se limita a los campos habilitados en Configuración.</p>';
-        } else {
-            echo '<p class="description">Después de guardar la ficha puedes buscar el auxiliar, vincularlo o crearlo desde esta cuenta.</p>';
-        }
-        if (UVU_Customers::enabled() && (($link['status'] ?? '') !== 'ACTIVE' || empty($link['contact_ref']))) {
-            echo ' ';
+        if ($link) submit_button('Guardar y actualizar auxiliar en Softland', 'primary', 'update_auxiliary', false);
+        if (UVU_Customers::enabled() && !in_array($status['state'] ?? '', ['PENDING', 'RUNNING', 'RETRY_PENDING'], true)
+            && self::link_state($link, $status) !== 'Vinculado') {
             submit_button('Guardar y reintentar sincronización', 'secondary', 'retry_sync', false);
         }
-        echo '</form><hr><h2>Auxiliar y contacto en Softland</h2>';
-        $rut = UVU_Customers::format_rut($profile['rut']);
-        if (!$rut) {
-            echo '<p>Guarda el RUT y los datos del contacto para administrar el vínculo.</p>';
-            return;
-        }
+        echo '</div>';
+        if ($link) echo '<p>Solo se envían a Softland los campos habilitados en Configuración.</p>';
+        else echo '<p>Guarda la ficha para poder buscar o crear el auxiliar de esta cuenta.</p>';
+        echo '</div></form></section>';
+    }
+
+    private static function link_panel(int $id, string $rut, array $link): void {
         $lookup = UVU_Customers::text($_GET, 'lookup') === '1';
         $selected = UVU_Customers::text($_GET, 'auxiliary');
-        echo '<form method="get" class="uvu-filters"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '">'
+        $code = $link['auxiliary_code'] ?? '';
+        $current = $link['contact_ref'] ?? '';
+        echo '<section class="uvu-customer-card" aria-labelledby="uvu-link-heading"><div class="uvu-customer-card-head">'
+            . '<h3 id="uvu-link-heading">Vínculo en Softland</h3></div><div class="uvu-customer-card-body">';
+
+        $found = $code && $rut ? UVU_Customers::api('POST', 'lookup', [
+            'rut' => $rut, 'admin' => true, 'by_rut' => false, 'auxiliary_code' => $code,
+        ]) : [];
+        $candidate = is_array($found) ? ($found['candidates'][0] ?? []) : [];
+        $contacts = $candidate ? UVU_Customers::api('POST', 'contacts', ['auxiliary_code' => $code]) : [];
+        if ($link) self::link_summary($link, $candidate, is_array($contacts) ? ($contacts['contacts'] ?? []) : []);
+        if (!$rut) {
+            echo '<p class="uvu-customer-muted">Guarda el RUT y los datos del contacto para administrar el vínculo.</p>';
+        } else {
+            if ($link) {
+                echo '<details class="uvu-customer-link-editor"' . ($lookup || !$current ? ' open' : '')
+                    . '><summary class="button">Cambiar vínculo</summary>';
+            }
+            self::link_search($id, $selected);
+            if ($lookup && ($selected === '' || $selected !== $code)) {
+                $found = UVU_Customers::api('POST', 'lookup', [
+                    'rut' => $rut, 'admin' => true, 'by_rut' => $selected === '', 'auxiliary_code' => $selected,
+                ]);
+                $contacts = null;
+            }
+            if ($lookup || $link) self::link_candidates($id, $rut, $selected, $link, $found, $contacts);
+            if ($link) echo '</details>';
+        }
+        echo '</div></section>';
+    }
+
+    private static function link_summary(array $link, array $candidate, array $contacts): void {
+        $code = $link['auxiliary_code'];
+        $current = $link['contact_ref'] ?? '';
+        $contact = [];
+        foreach ($contacts as $item) {
+            if ($item['contact_ref'] === $current) {
+                $contact = $item;
+                break;
+            }
+        }
+        echo '<dl class="uvu-customer-relationship"><div><dt>Auxiliar</dt><dd>'
+            . esc_html(!empty($candidate['name']) ? $candidate['name'] : 'Código ' . $code);
+        if (!empty($candidate['name'])) echo '<span>Código ' . esc_html($code) . '</span>';
+        echo '</dd></div><div><dt>Contacto</dt><dd>'
+            . esc_html(!empty($contact['name']) ? $contact['name'] : ($current ? 'Vinculado' : 'Pendiente'));
+        if (!empty($contact['email'])) echo '<span>' . esc_html($contact['email']) . '</span>';
+        echo '</dd></div></dl>';
+    }
+
+    private static function link_search(int $id, string $selected): void {
+        echo '<form method="get" class="uvu-customer-search"><input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '">'
             . '<input type="hidden" name="customer_id" value="' . esc_attr($id) . '"><input type="hidden" name="lookup" value="1">'
-            . '<label>Código auxiliar (opcional) <input name="auxiliary" maxlength="64" value="' . esc_attr($selected) . '"></label>';
+            . '<label for="uvu-auxiliary-search">Código auxiliar <span class="uvu-field-optional">opcional</span></label>'
+            . '<input type="text" id="uvu-auxiliary-search" name="auxiliary" maxlength="64" value="' . esc_attr($selected) . '">';
         submit_button('Buscar en Softland', 'secondary', 'submit', false);
         echo '</form>';
-        if (!$lookup && !$link) return;
-        $query = ['rut' => $rut, 'admin' => true, 'by_rut' => $lookup && $selected === ''];
-        if ($selected !== '' || (!$lookup && $link)) $query['auxiliary_code'] = $selected ?: $link['auxiliary_code'];
-        $found = UVU_Customers::api('POST', 'lookup', $query);
+    }
+
+    private static function link_candidates(int $id, string $rut, string $selected, array $link, $found, $current_contacts): void {
         if (is_wp_error($found)) {
-            UVU_Products_View::notice($found->get_error_message(), true);
+            self::detail_notice($found->get_error_message());
             return;
         }
         $rows = $found['candidates'] ?? [];
@@ -213,25 +325,27 @@ final class UVU_Customers_Admin {
         if (!$rows) echo '<p>No se encontró el auxiliar solicitado.</p>';
         foreach ($rows as $candidate) {
             $code = (string) $candidate['auxiliary_code'];
-            echo '<h3>' . esc_html($code . ' · ' . ($candidate['name'] ?? '')) . '</h3><p>'
-                . esc_html(trim(($candidate['rut'] ?? '') . ' · ' . ($candidate['region_code'] ?? '') . ' · ' . ($candidate['email'] ?? ''))) . '</p>';
+            $meta = array_filter([$candidate['rut'] ?? '', $candidate['region_code'] ?? '', $candidate['email'] ?? ''], 'strlen');
+            echo '<div class="uvu-customer-candidate"><h4>' . esc_html($code . ' · ' . ($candidate['name'] ?? '')) . '</h4>';
+            if ($meta) echo '<p class="uvu-customer-muted">' . esc_html(implode(' · ', $meta)) . '</p>';
             $remote = str_replace(['.', '-', ' '], '', strtoupper((string) ($candidate['rut'] ?? '')));
             if ($remote !== str_replace(['.', '-'], '', $rut) || strtoupper((string) ($candidate['active'] ?? '')) !== 'S'
                 || in_array(strtoupper((string) ($candidate['blocked'] ?? '')), ['1', '-1', 'S', 'TRUE'], true)) {
                 echo '<p>Este auxiliar no se puede vincular. Revisa el RUT y su estado en Softland.</p>';
-                continue;
-            }
-            if (count($rows) > 1) {
+            } elseif (count($rows) > 1) {
                 echo '<p><a class="button" href="' . esc_url(self::url(['customer_id' => $id, 'lookup' => '1', 'auxiliary' => $code]))
                     . '">Seleccionar y ver contactos</a></p>';
-                continue;
+            } else {
+                $same_auxiliary = ($link['auxiliary_code'] ?? '') === $code;
+                $contacts = $same_auxiliary && $current_contacts !== null ? $current_contacts
+                    : UVU_Customers::api('POST', 'contacts', ['auxiliary_code' => $code]);
+                if (is_wp_error($contacts)) self::detail_notice($contacts->get_error_message());
+                else self::link_form($id, $link['id'] ?? '', $code, $contacts['contacts'] ?? [], false,
+                    $same_auxiliary ? ($link['contact_ref'] ?? '') : '');
             }
-            $contact_response = UVU_Customers::api('POST', 'contacts', ['auxiliary_code' => $code]);
-            if (is_wp_error($contact_response)) UVU_Products_View::notice($contact_response->get_error_message(), true);
-            else self::link_form($id, $link['id'] ?? '', $code, $contact_response['contacts'] ?? [], false, $link['contact_ref'] ?? '');
+            echo '</div>';
         }
     }
-
     private static function link_form(int $id, string $expected, string $code, array $contacts, bool $create, string $current = ''): void {
         self::form('uvu_customer_manage');
         foreach (['customer_id' => $id, 'expected_id' => $expected, 'auxiliary_code' => $code] as $name => $value) {
@@ -239,7 +353,7 @@ final class UVU_Customers_Admin {
         }
         if ($create) echo '<input type="hidden" name="create_auxiliary" value="1">';
         else {
-            echo '<p><label for="uvu-contact-ref">Contacto</label> <select id="uvu-contact-ref" name="contact_ref">'
+            echo '<p class="uvu-customer-contact-field"><label for="uvu-contact-ref">Contacto</label> <select id="uvu-contact-ref" name="contact_ref">'
                 . '<option value="">Resolver por correo de la cuenta</option>';
             foreach ($contacts as $contact) {
                 echo '<option value="' . esc_attr($contact['contact_ref']) . '"'
@@ -260,9 +374,9 @@ final class UVU_Customers_Admin {
             if (is_wp_error($source)) { UVU_Products_View::notice($source->get_error_message(), true); return; }
         }
         $commercial = UVU_Customers::api('GET', 'commercial-catalogs');
-        echo '<h2>Configuración del registro</h2>';
         self::form('uvu_customer_settings');
-        echo '<table class="form-table" role="presentation">';
+        echo '<div class="uvu-admin-grid uvu-admin-wide-left"><div class="uvu-admin-stack"><section class="uvu-admin-card">'
+            . '<header class="uvu-admin-card-head"><h2>Configuración del registro</h2></header><div class="uvu-admin-card-body uvu-admin-fields">';
         self::setting_select('lookup_mode', 'Buscar auxiliar por', [
             'CODE' => 'Código auxiliar', 'RUT' => 'RUT del auxiliar',
         ], $settings['lookup_mode'] ?? 'CODE');
@@ -287,14 +401,27 @@ final class UVU_Customers_Admin {
         if ($default_activity !== '' && !isset($activities[$default_activity])) $activities[$default_activity] = $default_activity . ' (guardado)';
         self::setting_select('default_activity_code', 'Giro por defecto para personas', $activities, $default_activity,
             'Se usa al crear auxiliares sin razón social ni giro. Las empresas deben indicar su propio giro.');
-        echo '<tr><th scope="row">Registro en Mi cuenta</th><td><label><input type="checkbox" name="enabled" value="1"'
-            . checked(UVU_Customers::enabled(), true, false) . '> Habilitar el formulario y sincronizar las nuevas cuentas de cliente</label></td></tr></table>';
+        echo '<div class="uvu-admin-field uvu-admin-full"><label for="max_registration_retries">Reintentos automáticos</label>'
+            . '<input type="number" id="max_registration_retries" name="max_registration_retries" min="0" max="10" step="1" required'
+            . ' aria-describedby="uvu-retries-help" value="' . esc_attr($settings['max_registration_retries'] ?? 3) . '">'
+            . '<p id="uvu-retries-help" class="description">Se cuentan después del primer intento. Con 0, el primer fallo queda en Requiere revisión.</p></div>';
+        echo '<div class="uvu-admin-full uvu-admin-checks uvu-admin-single"><label><input type="checkbox" name="enabled" value="1"'
+            . checked(UVU_Customers::enabled(), true, false) . '> Habilitar el formulario y sincronizar las nuevas cuentas de cliente</label></div></div></section>';
 
-        echo '<h2>Ficha comercial opcional</h2><p>Selecciona una condición de venta para crear la ficha comercial junto con el auxiliar.</p>';
+        echo '<section class="uvu-admin-card"><header class="uvu-admin-card-head"><h2>Actualizar auxiliares existentes</h2>'
+            . '<p>Los campos vacíos conservan su valor en Softland.</p></header><div class="uvu-admin-card-body uvu-admin-stack">';
+        self::update_options('auxiliary_updates', 'Ficha del auxiliar', self::AUXILIARY_FIELDS, $settings['auxiliary_updates'] ?? []);
+        self::update_options('commercial_updates', 'Condiciones de venta', self::COMMERCIAL, $settings['commercial_updates'] ?? []);
+        echo '</div></section></div>';
+
+        echo '<section class="uvu-admin-card"><header class="uvu-admin-card-head"><h2>Ficha comercial opcional</h2>'
+            . '<p>Selecciona una condición de venta para crear la ficha comercial junto con el auxiliar.</p></header>'
+            . '<div class="uvu-admin-card-body uvu-admin-fields">';
         if (is_wp_error($commercial)) {
-            echo '<p>' . esc_html($commercial->get_error_message()) . '</p><p class="description">Puedes guardar el resto de la configuración.</p>';
+            echo '<div class="uvu-admin-field uvu-admin-full"><p>' . esc_html($commercial->get_error_message())
+                . '</p><p class="description">Puedes guardar el resto de la configuración.</p></div>';
         } else {
-            echo '<input type="hidden" name="commercial_present" value="1"><table class="form-table" role="presentation">';
+            echo '<input type="hidden" name="commercial_present" value="1">';
             foreach (self::COMMERCIAL as $key => $label) {
                 $saved = $settings['commercial'][$key] ?? '';
                 if (!isset($commercial[$key]) || !is_array($commercial[$key])) {
@@ -303,9 +430,9 @@ final class UVU_Customers_Admin {
                     $message = $reason === 'PERMISSION_DENIED' ? 'Falta permiso de lectura en ' . $table . '.'
                         : ($reason === 'SCHEMA_MISMATCH' ? 'Falta una tabla o columna esperada en ' . $table . '.'
                             : 'No se pudo consultar ' . $table . '.');
-                    echo '<tr><th scope="row">' . esc_html($label) . '</th><td><p>' . esc_html($message) . '</p>';
+                    echo '<div class="uvu-admin-field"><strong>' . esc_html($label) . '</strong><p>' . esc_html($message) . '</p>';
                     if ($saved !== '') echo '<p class="description">Código guardado: ' . esc_html($saved) . '</p>';
-                    echo '</td></tr>';
+                    echo '</div>';
                     continue;
                 }
                 $options = ['' => $key === 'condition' ? 'No crear ficha comercial' : 'Sin seleccionar'] + self::options($commercial[$key]);
@@ -313,15 +440,10 @@ final class UVU_Customers_Admin {
                 self::setting_select('commercial_' . $key, $label, $options, $saved,
                     count($options) === 1 ? 'La tabla de Softland no devolvió opciones.' : '');
             }
-            echo '</table>';
         }
-        echo '<h2>Actualizar auxiliares existentes</h2><p>Elige los campos que se enviarán al pulsar «Guardar y actualizar auxiliar en Softland». Los campos vacíos conservan su valor en Softland.</p>';
-        echo '<table class="form-table" role="presentation">';
-        self::update_options('auxiliary_updates', 'Ficha del auxiliar', self::AUXILIARY_FIELDS, $settings['auxiliary_updates'] ?? []);
-        self::update_options('commercial_updates', 'Condiciones de venta', self::COMMERCIAL, $settings['commercial_updates'] ?? []);
-        echo '</table>';
-        submit_button('Guardar configuración');
-        echo '</form>';
+        echo '</div></section></div><div class="uvu-admin-actions uvu-admin-after-grid">';
+        submit_button('Guardar configuración', 'primary', 'submit', false);
+        echo '</div></form>';
     }
 
     private static function options(array $items): array {
@@ -334,18 +456,18 @@ final class UVU_Customers_Admin {
     }
 
     private static function update_options(string $name, string $label, array $options, array $selected): void {
-        echo '<tr><th scope="row" id="uvu-' . esc_attr($name) . '">' . esc_html($label) . '</th><td>'
-            . '<fieldset aria-labelledby="uvu-' . esc_attr($name) . '">';
+        echo '<fieldset class="uvu-admin-checks"><legend>' . esc_html($label) . '</legend>';
         foreach ($options as $key => $option) {
             echo '<label><input type="checkbox" name="' . esc_attr($name) . '[]" value="' . esc_attr($key)
-                . '"' . checked(in_array($key, $selected, true), true, false) . '> ' . esc_html($option) . '</label><br>';
+                . '"' . checked(in_array($key, $selected, true), true, false) . '> ' . esc_html($option) . '</label>';
         }
-        echo '</fieldset></td></tr>';
+        echo '</fieldset>';
     }
 
     private static function setting_select(string $key, string $label, array $options, string $value, string $help = '', bool $required = false): void {
         $id = 'uvu-setting-' . $key;
-        echo '<tr><th scope="row"><label for="' . esc_attr($id) . '">' . esc_html($label) . '</label></th><td>'
+        $full = in_array($key, ['default_activity_code', 'commercial_condition'], true) ? ' uvu-admin-full' : '';
+        echo '<div class="uvu-admin-field' . $full . '"><label for="' . esc_attr($id) . '">' . esc_html($label) . '</label>'
             . '<select name="' . esc_attr($key) . '" id="' . esc_attr($id) . '"' . ($required ? ' required' : '')
             . ($help !== '' ? ' aria-describedby="' . esc_attr($id . '-help') . '"' : '') . '>';
         foreach ($options as $code => $name) {
@@ -353,7 +475,7 @@ final class UVU_Customers_Admin {
         }
         echo '</select>';
         if ($help !== '') echo '<p id="' . esc_attr($id . '-help') . '" class="description">' . esc_html($help) . '</p>';
-        echo '</td></tr>';
+        echo '</div>';
     }
 
     private static function locations(): void {
@@ -376,8 +498,10 @@ final class UVU_Customers_Admin {
             UVU_Products_View::notice('La región ya no está disponible en el catálogo de Softland.', true);
         }
 
-        echo '<h2>Regiones del registro</h2><div class="uvu-table-scroll"><table class="widefat striped uvu-location-table">'
-            . '<thead><tr><th scope="col">Región</th><th scope="col">Código</th><th scope="col">Estado</th>'
+        echo '<section class="uvu-admin-card"><header class="uvu-admin-card-head"><h2>Regiones del registro</h2>'
+            . '<p>Edita una región para elegir las comunas que se muestran en el formulario.</p></header>'
+            . '<div class="uvu-admin-scroll"><table class="widefat striped uvu-location-table uvu-admin-table">'
+            . '<thead><tr><th scope="col">Código</th><th scope="col">Región</th><th scope="col">Estado</th>'
             . '<th scope="col">Comunas visibles</th><th scope="col">Acción</th></tr></thead><tbody>';
         foreach ($catalogs['regions'] as $region) {
             $code = (string) $region['code'];
@@ -387,38 +511,40 @@ final class UVU_Customers_Admin {
                 return !in_array(UVU_Customers::commune_key($item), $hidden['communes'], true);
             }));
             $state = $disabled ? 'Desactivada' : ($visible > 0 ? 'Activa' : 'Sin comunas visibles');
-            echo '<tr><th scope="row">' . esc_html($region['name']) . '</th><td>' . esc_html($code)
-                . '</td><td>' . esc_html($state) . '</td><td>' . esc_html($visible . ' de ' . count($items))
-                . '</td><td><a class="button button-small" href="' . esc_url(self::url(['tab' => 'locations', 'region' => $code]))
-                . '" aria-label="' . esc_attr('Editar ' . $region['name'] . ', código ' . $code) . '">Editar</a></td></tr>';
+            echo '<tr><td>' . esc_html($code) . '</td><th scope="row">' . esc_html($region['name']) . '</th><td>';
+            UVU_Products_View::badge($state, $disabled ? 'neutral' : ($visible > 0 ? 'success' : 'warning'));
+            echo '</td><td>' . esc_html($visible . ' de ' . count($items))
+                . '</td><td><a href="' . esc_url(self::url(['tab' => 'locations', 'region' => $code]))
+                . '" aria-label="' . esc_attr('Editar ' . $region['name'] . ', código ' . $code) . '">Editar región</a></td></tr>';
         }
         if (!$catalogs['regions']) echo '<tr><td colspan="5">Softland no devolvió regiones.</td></tr>';
-        echo '</tbody></table></div>';
+        echo '</tbody></table></div></section>';
     }
 
     private static function edit_region(array $region, array $communes, array $hidden): void {
         $code = (string) $region['code'];
         $disabled = in_array($code, $hidden['regions'], true);
-        echo '<p><a href="' . esc_url(self::url(['tab' => 'locations'])) . '">Volver a regiones</a></p>';
-        echo '<h2>' . esc_html($region['name']) . ' <small>(' . esc_html($code) . ')</small></h2>';
+        echo '<a class="uvu-admin-back" href="' . esc_url(self::url(['tab' => 'locations'])) . '">← Volver a regiones</a>';
         self::form('uvu_customer_locations');
         echo '<input type="hidden" name="region" value="' . esc_attr($code) . '">';
-        echo '<p><label><input type="checkbox" name="region_enabled" value="1"'
-            . checked(!$disabled, true, false) . '> Habilitar región en el registro</label></p>';
-        echo '<p class="description">Si desactivas la región, todas sus comunas quedan ocultas. Al reactivarla, se recuperan las comunas seleccionadas.</p>';
-        echo '<h3>Comunas</h3><div class="uvu-table-scroll"><table class="widefat striped uvu-location-table">'
-            . '<thead><tr><th scope="col">Comuna</th><th scope="col">Código</th><th scope="col">Habilitada dentro de la región</th></tr></thead><tbody>';
+        echo '<header class="uvu-admin-hero"><div><h2>' . esc_html($region['name']) . '</h2><p>Código ' . esc_html($code)
+            . '</p><p>Si desactivas la región, sus comunas quedan ocultas. Al reactivarla, se recuperan las comunas seleccionadas.</p></div>'
+            . '<div class="uvu-admin-checks uvu-admin-single"><label><input type="checkbox" name="region_enabled" value="1"'
+            . checked(!$disabled, true, false) . '> Habilitar región en el registro</label></div></header>';
+        echo '<section class="uvu-admin-card"><header class="uvu-admin-card-head"><h2>Comunas</h2></header>'
+            . '<div class="uvu-admin-scroll"><table class="widefat striped uvu-location-table uvu-admin-table">'
+            . '<thead><tr><th scope="col">Código</th><th scope="col">Comuna</th><th scope="col">Habilitada dentro de la región</th></tr></thead><tbody>';
         foreach ($communes as $commune) {
             $key = UVU_Customers::commune_key($commune);
-            echo '<tr><th scope="row">' . esc_html($commune['name']) . '</th><td>' . esc_html($commune['code'])
-                . '</td><td><label><input type="checkbox" name="enabled_communes[]" value="' . esc_attr($key)
+            echo '<tr><td>' . esc_html($commune['code']) . '</td><th scope="row">' . esc_html($commune['name'])
+                . '</th><td><label><input type="checkbox" name="enabled_communes[]" value="' . esc_attr($key)
                 . '"' . checked(!in_array($key, $hidden['communes'], true), true, false) . '> Habilitar<span class="screen-reader-text"> '
                 . esc_html($commune['name'] . ', código ' . $commune['code']) . '</span></label></td></tr>';
         }
         if (!$communes) echo '<tr><td colspan="3">Softland no devolvió comunas para esta región.</td></tr>';
-        echo '</tbody></table></div>';
-        submit_button('Guardar región y comunas');
-        echo '</form>';
+        echo '</tbody></table></div><footer class="uvu-admin-card-foot">';
+        submit_button('Guardar región y comunas', 'primary', 'submit', false);
+        echo '</footer></section></form>';
     }
 
     private static function checked_codes(string $field, array $allowed): array {
@@ -469,6 +595,13 @@ final class UVU_Customers_Admin {
         }
         $settings = [];
         foreach (['lookup_mode', 'auxiliary_code_format', 'contact_role', 'default_activity_code'] as $key) $settings[$key] = UVU_Customers::text($_POST, $key);
+        if (isset($_POST['max_registration_retries'])) {
+            $retries = UVU_Customers::text($_POST, 'max_registration_retries');
+            if (!preg_match('/\A(?:[0-9]|10)\z/', $retries)) {
+                self::finish(new WP_Error('uvu_retries', 'Configura entre 0 y 10 reintentos automáticos.'), $redirect, '');
+            }
+            $settings['max_registration_retries'] = (int) $retries;
+        }
         $settings['auxiliary_updates'] = self::checked_codes('auxiliary_updates', array_keys(self::AUXILIARY_FIELDS));
         $settings['commercial_updates'] = self::checked_codes('commercial_updates', array_keys(self::COMMERCIAL));
         if (UVU_Customers::text($_POST, 'commercial_present') === '1') {
@@ -514,7 +647,7 @@ final class UVU_Customers_Admin {
             }
             UVU_Customers::save_profile((int) $user->ID, $profile);
             if (isset($_POST['retry_sync'])) {
-                $queued = UVU_Customers::queue_customer((int) $user->ID);
+                $queued = UVU_Customers::queue_customer((int) $user->ID, true);
                 self::finish($queued, $redirect, 'Ficha guardada. La sincronización quedó programada.');
             }
             if (isset($_POST['update_auxiliary'])) {

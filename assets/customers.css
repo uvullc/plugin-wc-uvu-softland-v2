@@ -1,23 +1,4 @@
-.uvu-customer-admin .uvu-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 0.75rem;
-    margin: 1rem 0;
-}
-.uvu-customer-admin .uvu-filters label {
-    display: grid;
-    gap: 0.25rem;
-}
-.uvu-customer-admin .uvu-filters :is(input, select, .button) {
-    box-sizing: border-box;
-    min-height: 32px;
-    margin: 0;
-}
-.uvu-customer-admin .uvu-table-scroll {
-    overflow-x: auto;
-}
-.uvu-customer-admin :is(.form-table select, #uvu-customer-fields input, #uvu-customer-fields select) {
+.uvu-customer-admin #uvu-customer-fields :is(input, select) {
     box-sizing: border-box;
     width: min(100%, 28rem);
     max-width: 100%;
@@ -91,4 +72,238 @@
 }
 .uvu-required-note {
     font-size: 0.9em;
+}
+
+.uvu-customer-detail {
+    color: var(--uvu-detail-text);
+    margin-top: 1.4rem;
+}
+.uvu-customer-back {
+    display: inline-block;
+    margin-bottom: 0.7rem;
+    color: var(--uvu-detail-accent);
+    font-weight: 600;
+    text-decoration: none;
+}
+.uvu-customer-back:hover {
+    text-decoration: underline;
+}
+.uvu-customer-summary,
+.uvu-customer-card {
+    min-width: 0;
+    background: #fff;
+    border: 1px solid var(--uvu-detail-border);
+    border-radius: 12px;
+}
+.uvu-customer-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.2rem;
+    padding: 1.15rem 1.4rem;
+}
+.uvu-customer-identity {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.uvu-customer-initials {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: #eaf0ff;
+    color: #294eb5;
+    font-size: 15px;
+    font-weight: 700;
+}
+.uvu-customer-identity h2 {
+    margin: 0;
+    color: var(--uvu-detail-text);
+    font-size: 23px;
+    line-height: 1.25;
+}
+.uvu-customer-summary p,
+.uvu-customer-card-head p,
+.uvu-customer-card-foot p,
+.uvu-customer-muted {
+    color: var(--uvu-detail-muted);
+}
+.uvu-customer-summary p,
+.uvu-customer-card-head p,
+.uvu-customer-card-foot p {
+    margin: 0.35rem 0 0;
+}
+.uvu-customer-state {
+    flex: none;
+    text-align: right;
+}
+.uvu-customer-state p,
+.uvu-customer-card-foot p {
+    font-size: 12px;
+}
+.uvu-customer-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    padding: 0.25rem 0.65rem;
+    background: #eef1f5;
+    color: #465363;
+    font-size: 12px;
+    font-weight: 700;
+}
+.uvu-customer-badge.is-success { background: #e7f5ee; color: #156248; }
+.uvu-customer-badge.is-warning { background: #fff2d9; color: #794a05; }
+.uvu-customer-badge.is-progress { background: #eaf0ff; color: #294eb5; }
+.uvu-customer-detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(17rem, 1fr);
+    align-items: start;
+    gap: 1.2rem;
+}
+.uvu-customer-card-head,
+.uvu-customer-card-body,
+.uvu-customer-card-foot,
+.uvu-customer-detail #uvu-customer-fields {
+    padding: 1.15rem 1.4rem;
+}
+.uvu-customer-card-head {
+    border-bottom: 1px solid #e9edf3;
+}
+.uvu-customer-card-head h3 {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.25;
+}
+.uvu-customer-detail #uvu-customer-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem 0.9rem;
+}
+.uvu-customer-detail #uvu-customer-fields > * {
+    min-width: 0;
+    margin: 0;
+}
+.uvu-customer-detail #uvu-customer-fields :is(.uvu-field-full, [data-uvu-activity]) {
+    grid-column: 1 / -1;
+}
+.uvu-customer-detail :is(#uvu-customer-fields, .uvu-customer-search, .uvu-customer-contact-field) label {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-weight: 600;
+}
+.uvu-customer-detail .uvu-field-optional {
+    margin-left: 0.15rem;
+    color: var(--uvu-detail-muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+.uvu-customer-detail #uvu-customer-fields :is(input, select, .uvu-activity-options),
+.uvu-customer-detail :is(.uvu-customer-search input[type="text"], .uvu-customer-contact-field select) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+}
+.uvu-customer-detail #uvu-customer-fields :is(input, select),
+.uvu-customer-detail :is(.uvu-customer-search input[type="text"], .uvu-customer-contact-field select) {
+    min-height: 38px;
+    border-color: #c9d3df;
+    border-radius: 6px;
+}
+.uvu-customer-card-foot {
+    background: #fafbfd;
+    border-top: 1px solid #e9edf3;
+    border-radius: 0 0 12px 12px;
+}
+.uvu-customer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.uvu-customer-relationship {
+    display: grid;
+    gap: 0.85rem;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.uvu-customer-relationship div + div,
+.uvu-customer-link-editor,
+.uvu-customer-candidate {
+    border-top: 1px solid #e9edf3;
+    padding-top: 0.85rem;
+}
+.uvu-customer-relationship dt {
+    color: var(--uvu-detail-muted);
+    font-size: 12px;
+}
+.uvu-customer-relationship dd {
+    margin: 0.15rem 0 0;
+    font-size: 15px;
+    font-weight: 650;
+}
+.uvu-customer-relationship dd span {
+    display: block;
+    color: var(--uvu-detail-muted);
+    font-size: 13px;
+    font-weight: 400;
+}
+.uvu-customer-link-editor,
+.uvu-customer-candidate {
+    margin-top: 1rem;
+}
+.uvu-customer-link-editor summary.button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    list-style: none;
+}
+.uvu-customer-link-editor summary::-webkit-details-marker { display: none; }
+.uvu-customer-link-editor summary::after {
+    content: '';
+    width: 0.4rem;
+    height: 0.4rem;
+    border-right: 1.5px solid;
+    border-bottom: 1.5px solid;
+    transform: translateY(-0.1rem) rotate(45deg);
+}
+.uvu-customer-link-editor[open] summary::after { transform: translateY(0.1rem) rotate(225deg); }
+.uvu-customer-link-editor .uvu-customer-search { margin-top: 0.85rem; }
+.uvu-customer-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    column-gap: 0.5rem;
+}
+.uvu-customer-search label { grid-column: 1 / -1; }
+.uvu-customer-candidate h4 {
+    margin: 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+.uvu-customer-candidate p { overflow-wrap: anywhere; }
+.uvu-customer-detail .notice { margin: 0 0 1rem; }
+.uvu-customer-detail .uvu-customer-card .notice { margin: 0.75rem 0 0; }
+@media (max-width: 1100px) {
+    .uvu-customer-detail-grid { grid-template-columns: minmax(0, 1fr) minmax(15.5rem, 0.8fr); }
+    .uvu-customer-card-head,
+    .uvu-customer-card-body,
+    .uvu-customer-card-foot,
+    .uvu-customer-detail #uvu-customer-fields { padding: 1rem; }
+    .uvu-customer-search { grid-template-columns: minmax(0, 1fr); }
+    .uvu-customer-search .button { justify-self: start; margin: 0.45rem 0 0; }
+}
+@media (max-width: 860px) {
+    .uvu-customer-detail-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+    .uvu-customer-summary { align-items: flex-start; flex-direction: column; gap: 0.65rem; padding: 1rem; }
+    .uvu-customer-state { text-align: left; }
+    .uvu-customer-detail #uvu-customer-fields { grid-template-columns: minmax(0, 1fr); }
 }

@@ -2,10 +2,11 @@
 /**
  * Plugin Name: UVU Softland para WooCommerce
  * Description: Sincronización de productos y vinculación de clientes WooCommerce con Softland.
- * Version: 0.2.7
+ * Version: 0.2.11
  * Requires at least: 6.5
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
+ * Update URI: https://github.com/uvullc/plugin-wc-uvu-softland-v2
  */
 
 defined('ABSPATH') || exit;
@@ -14,6 +15,8 @@ require_once __DIR__ . '/includes/class-uvu-products-api.php';
 require_once __DIR__ . '/includes/class-uvu-products-admin.php';
 require_once __DIR__ . '/includes/class-uvu-customers.php';
 require_once __DIR__ . '/includes/class-uvu-customers-admin.php';
+require_once __DIR__ . '/includes/class-uvu-plugin-updates.php';
 
 UVU_Products_Admin::register();
 UVU_Customers::register();
+UVU_Plugin_Updates::register(__FILE__);

@@ -11,6 +11,14 @@ El menú **UVU Integración → Productos Softland** permite configurar el orige
 
 Los usuarios con permiso para gestionar WooCommerce pueden consultar el historial y editar la configuración de productos. La edición de la URL y la clave está reservada a quienes administran las opciones de WordPress. La clave queda guardada como opción de WordPress y se utiliza en solicitudes del servidor a API 1.
 
+## Actualizaciones desde WordPress
+
+Para activar las actualizaciones instala una vez el ZIP de la versión 0.2.11 o posterior. WordPress muestra las versiones nuevas en **Plugins → Plugins instalados** cuando hay una versión estable publicada en [GitHub Releases](https://github.com/uvullc/plugin-wc-uvu-softland-v2/releases). Las tiendas consultan las versiones públicas sin autenticación. WordPress administra la frecuencia de comprobación y el plugin conserva la respuesta de GitHub durante 15 minutos.
+
+Los ZIP de distribución se llaman `uvu-integracion-softland-woocommerce-X.Y.Z.zip`. La instalación conserva la ruta `uvu-softland-products/uvu-softland-products.php` que WordPress ya usa para identificar el plugin. Para generar el paquete desde el repositorio ejecuta `./scripts/package-release.ps1 -OutputDirectory '../zip plugins'` con PowerShell.
+
+Para preparar una versión en GitHub, actualiza la cabecera `Version` del plugin y envía una etiqueta que coincida, por ejemplo `v0.2.12`. GitHub Actions comprobará la etiqueta y adjuntará el ZIP a un borrador. Publica el borrador como versión estable para que WordPress lo ofrezca a las tiendas.
+
 En **Sincronización**, los usuarios con permiso para gestionar WooCommerce pueden ejecutar manualmente el catálogo completo, solo el stock o solo los precios. La API 1 procesa la ejecución en segundo plano y el plugin abre su detalle en **Historial**. Pulsa **Actualizar estado** para consultar el avance. La aplicación externa puede seguir iniciando y programando ejecuciones mediante API 1.
 
 ## Clientes Softland
@@ -21,7 +29,9 @@ En **Sincronización**, los usuarios con permiso para gestionar WooCommerce pued
 
 El registro de **Mi cuenta** solicita nombre y apellido del contacto, RUT, región, comuna, dirección y correo. El teléfono y la razón social son opcionales. El giro aparece y se exige cuando se indica razón social, y se puede filtrar por nombre. Cuando el comprador termina de ingresar un RUT válido, el formulario consulta Softland directamente y precarga giro, región y comuna si son aplicables. Los nombres, correos, teléfonos y direcciones se ingresan en el formulario público y se pueden consultar con los permisos del panel administrativo.
 
-Cuando el registro Softland está habilitado, el plugin escucha el alta de clientes de WooCommerce y de cuentas con rol Cliente. Programa en segundo plano la creación del auxiliar y su contacto cuando la ficha queda completa. Las altas fallidas por indisponibilidad se reintentan y aparecen en **Cuentas → En cola o reintento**. Los datos faltantes, los RUT ya existentes que necesitan validación y las incidencias definitivas aparecen en **Requiere revisión**. Desde ahí puedes completar la ficha y usar **Guardar y reintentar sincronización**, o vincular un auxiliar existente. Un alta automática verifica el RUT antes de insertar aunque la primera búsqueda se haga por `CodAux`.
+Desde el plugin 0.2.8, cuando el registro Softland está habilitado, el plugin conserva el alta en WordPress hasta que API 1 confirme que quedó en su cola. La tarea central crea el auxiliar y el contacto en segundo plano. Si no llegó el aviso, API 1 recupera las altas pendientes con las credenciales REST de WooCommerce registradas para la tienda. La clave WooCommerce debe permitir lectura y escritura y pertenecer a un usuario que pueda gestionar WooCommerce y listar usuarios. El alta automática funciona sin tareas de WP-Cron configuradas en la tienda.
+
+En **Clientes Softland → Configuración → Reintentos automáticos**, elige de 0 a 10 reintentos adicionales al primer intento. El valor inicial es 3. Las altas que esperan un reintento aparecen en **Cuentas → En cola o reintento**. Los datos faltantes, los RUT ambiguos o sin vínculo confirmado y los fallos definitivos aparecen en **Requiere revisión**, con el motivo y el número de intentos. Desde ahí puedes completar la ficha y usar **Guardar y reintentar sincronización**, o vincular un auxiliar existente.
 
 En **Regiones y comunas**, abre **Editar** en la fila de la región para habilitar o desactivar la región completa y elegir sus comunas visibles. El filtro se aplica tanto al registro público como a la edición de la ficha del cliente. En **Configuración**, la ficha comercial muestra las listas de Softland disponibles y señala las que la conexión no pudo consultar. Para la condición de pago se ofrecen los códigos presentes en fichas comerciales de la empresa. El selector de formato muestra ejemplos de códigos auxiliares, incluidos los ceros iniciales.
 
