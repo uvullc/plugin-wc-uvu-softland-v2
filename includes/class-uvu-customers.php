@@ -15,6 +15,7 @@ final class UVU_Customers {
         add_action('woocommerce_register_form_start', [self::class, 'registration_fields']);
         add_action('woocommerce_register_form_end', [self::class, 'registration_note']);
         add_filter('woocommerce_registration_errors', [self::class, 'registration_errors'], 10, 3);
+        add_action('user_register', [self::class, 'customer_role_created']);
         add_action('woocommerce_created_customer', [self::class, 'customer_created']);
         add_action('wp_enqueue_scripts', [self::class, 'enqueue_registration']);
         add_action(self::JOB, [self::class, 'sync_customer'], 10, 2);
@@ -210,7 +211,10 @@ final class UVU_Customers {
             'first_name' => (string) ($user->first_name ?: get_user_meta($user->ID, 'billing_first_name', true)),
             'last_name' => (string) ($user->last_name ?: get_user_meta($user->ID, 'billing_last_name', true)),
             'rut' => (string) get_user_meta($user->ID, 'billing_rut', true),
-            'business_name' => '', 'activity_code' => '', 'region_code' => '', 'commune_code' => '',
+            'business_name' => (string) get_user_meta($user->ID, 'billing_company', true),
+            'activity_code' => (string) get_user_meta($user->ID, 'billing_activity_code', true),
+            'region_code' => (string) get_user_meta($user->ID, 'billing_region_code', true),
+            'commune_code' => (string) get_user_meta($user->ID, 'billing_commune_code', true),
             'address' => trim(get_user_meta($user->ID, 'billing_address_1', true) . ' ' . get_user_meta($user->ID, 'billing_address_2', true)),
             'phone' => (string) get_user_meta($user->ID, 'billing_phone', true),
         ];
@@ -303,34 +307,126 @@ final class UVU_Customers {
         return $errors;
     }
 
+    public static function customer_role_created(int $id): void {
+        if (!self::enabled()) return;
+        $user = get_userdata($id);
+        if ($user && in_array('customer', $user->roles, true)) self::queue_customer($id);
+    }
+
     public static function customer_created(int $id): void {
-        if (!self::enabled() || !isset($_POST['register'])
-            || !wp_verify_nonce(self::text($_POST, 'uvu_customer_registration_nonce'), 'uvu_customer_registration')) return;
+        if (!self::enabled()) return;
         $user = get_userdata($id);
         if (!$user) return;
-        $profile = self::posted_profile($_POST, $user->user_email);
-        self::save_profile($id, $profile);
-        update_user_meta($id, 'first_name', $profile['first_name']);
-        update_user_meta($id, 'last_name', $profile['last_name']);
-        update_user_meta($id, 'billing_phone', $profile['phone']);
-        update_user_meta($id, 'billing_address_1', $profile['address']);
-        update_user_meta($id, self::STATUS, ['state' => 'PENDING']);
-        update_user_meta($id, self::STATE, 'PENDING');
-        if (function_exists('as_enqueue_async_action')) as_enqueue_async_action(self::JOB, [$id, 0], self::GROUP, true);
-        else wp_schedule_single_event(time(), self::JOB, [$id, 0]);
+        if (isset($_POST['register']) && wp_verify_nonce(self::text($_POST, 'uvu_customer_registration_nonce'), 'uvu_customer_registration')) {
+            $profile = self::posted_profile($_POST, $user->user_email);
+            self::save_profile($id, $profile);
+            update_user_meta($id, 'first_name', $profile['first_name']);
+            update_user_meta($id, 'last_name', $profile['last_name']);
+            update_user_meta($id, 'billing_phone', $profile['phone']);
+            update_user_meta($id, 'billing_address_1', $profile['address']);
+        }
+        self::queue_customer($id);
+    }
+
+    public static function queue_customer(int $id) {
+        if (!self::enabled()) return new WP_Error('uvu_customer_disabled', 'Habilita el registro de clientes Softland en Configuración.');
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            if (self::scheduled($id, $attempt)) return true;
+        }
+        if (!self::schedule($id, 0, 15)) {
+            $message = 'No se pudo programar el alta en Softland. Revisa el Programador de acciones y vuelve a intentar.';
+            self::record_status($id, 'REVIEW_REQUIRED', $message);
+            return new WP_Error('uvu_customer_schedule', $message);
+        }
+        self::record_status($id, 'PENDING');
+        return true;
+    }
+
+    private static function schedule(int $id, int $attempt, int $delay): bool {
+        $args = [$id, $attempt];
+        $when = time() + $delay;
+        if (self::scheduled($id, $attempt)) return true;
+        if (function_exists('as_schedule_single_action') && did_action('action_scheduler_init')) {
+            return (bool) as_schedule_single_action($when, self::JOB, $args, self::GROUP)
+                || self::scheduled($id, $attempt);
+        }
+        return (bool) wp_schedule_single_event($when, self::JOB, $args) || self::scheduled($id, $attempt);
+    }
+
+    private static function scheduled(int $id, int $attempt): bool {
+        $args = [$id,$attempt];
+        return (bool) wp_next_scheduled(self::JOB,$args)
+            || (function_exists('as_has_scheduled_action') && did_action('action_scheduler_init')
+                && as_has_scheduled_action(self::JOB,$args,self::GROUP));
     }
 
     public static function sync_customer(int $id, int $attempt): void {
         $user = get_userdata($id);
         if (!self::enabled() || !$user) return;
-        $result = self::submit($user, self::profile($user));
-        if (!is_wp_error($result)) return;
-        $status = (int) $result->get_error_data();
-        if ($attempt < 3 && (!$status || $status === 429 || $status >= 500)) {
-            $next = time() + 120 * (2 ** $attempt);
-            if (function_exists('as_schedule_single_action')) as_schedule_single_action($next, self::JOB, [$id, $attempt + 1], self::GROUP, true);
-            else wp_schedule_single_event($next, self::JOB, [$id, $attempt + 1]);
+        $profile = self::profile($user);
+        $stored = $profile;
+        $rut = self::format_rut($profile['rut']);
+        if ($rut === '' || $profile['first_name'] === '' || $profile['last_name'] === '' || $profile['address'] === '') {
+            self::record_status($id, 'REVIEW_REQUIRED', 'Completa el RUT, nombre, apellido y dirección antes de reintentar el alta en Softland.');
+            return;
         }
+        $catalogs = self::catalogs();
+        if (is_wp_error($catalogs)) {
+            self::finish_failed_sync($id, $attempt, $catalogs);
+            return;
+        }
+        $catalogs = self::visible_catalogs($catalogs, self::hidden_locations());
+        if (!$profile['region_code'] || !$profile['commune_code']) {
+            $profile = self::billing_location($user, $profile, $catalogs);
+        }
+        $profile['rut'] = $rut;
+        $errors = self::validate($profile, $catalogs, true);
+        if ($errors) {
+            self::record_status($id, 'REVIEW_REQUIRED', implode(' ', $errors));
+            return;
+        }
+        if ($profile !== $stored && self::profile($user) === $stored) self::save_profile($id, $profile);
+        $result = self::submit($user, $profile);
+        if (!is_wp_error($result)) return;
+        self::finish_failed_sync($id, $attempt, $result);
+    }
+
+    private static function billing_location(WP_User $user, array $profile, array $catalogs): array {
+        $country = (string) get_user_meta($user->ID, 'billing_country', true);
+        if ($country !== 'CL') return $profile;
+        if (!$profile['region_code']) {
+            $state = (string) get_user_meta($user->ID, 'billing_state', true);
+            if (self::catalog_contains($catalogs['regions'], $state)) $profile['region_code'] = $state;
+            elseif ($state !== '' && function_exists('WC') && WC()->countries) {
+                $regions = WC()->countries->get_states('CL');
+                $profile['region_code'] = self::unique_catalog_code($catalogs['regions'], $regions[$state] ?? '');
+            }
+        }
+        if ($profile['region_code'] && !$profile['commune_code']) {
+            $candidates = array_filter($catalogs['communes'], static function ($item) use ($profile) {
+                return (string) $item['region_code'] === $profile['region_code'];
+            });
+            $profile['commune_code'] = self::unique_catalog_code($candidates, (string) get_user_meta($user->ID, 'billing_city', true));
+        }
+        return $profile;
+    }
+
+    private static function unique_catalog_code(array $catalog, string $name): string {
+        $normalized = strtolower(remove_accents(trim($name)));
+        if ($normalized === '') return '';
+        $matches = array_values(array_filter($catalog, static function ($item) use ($normalized) {
+            return strtolower(remove_accents(trim((string) $item['name']))) === $normalized;
+        }));
+        return count($matches) === 1 ? (string) $matches[0]['code'] : '';
+    }
+
+    private static function finish_failed_sync(int $id, int $attempt, WP_Error $result): void {
+        $status = (int) $result->get_error_data();
+        if ($attempt < 3 && (!$status || $status === 429 || $status >= 500) && self::schedule($id, $attempt + 1, 120 * (2 ** $attempt))) {
+            self::record_status($id, 'RETRY_PENDING', $result->get_error_message());
+            return;
+        }
+        self::record_status($id, 'REVIEW_REQUIRED', $result->get_error_message());
     }
 
     public static function submit(WP_User $user, array $profile, array $overrides = []) {
@@ -338,11 +434,17 @@ final class UVU_Customers {
         unset($profile['verified_identity']);
         $result = self::api('POST', 'register', $overrides + $profile + ['customer_id' => (int) $user->ID,
             'name' => trim($profile['first_name'] . ' ' . $profile['last_name'])]);
-        update_user_meta($user->ID, self::STATUS, is_wp_error($result)
-            ? ['state' => 'REVIEW_REQUIRED', 'message' => $result->get_error_message()]
-            : ['state' => $result['status'] ?? 'PENDING']);
-        update_user_meta($user->ID, self::STATE, is_wp_error($result) ? 'REVIEW_REQUIRED' : ($result['status'] ?? 'PENDING'));
+        $state = is_wp_error($result) ? 'REVIEW_REQUIRED' : ($result['status'] ?? 'PENDING');
+        $message = '';
+        if (is_wp_error($result)) $message = $result->get_error_message();
+        elseif ($state === 'REVIEW_REQUIRED') $message = 'El auxiliar está identificado. Revisa la vinculación del contacto en Softland.';
+        self::record_status((int) $user->ID, $state, $message);
         return $result;
+    }
+
+    private static function record_status(int $id, string $state, string $message = ''): void {
+        update_user_meta($id, self::STATUS, ['state' => $state, 'message' => $message, 'updated_at' => time()]);
+        update_user_meta($id, self::STATE, $state);
     }
 
     public static function status(int $id): array { return (array) get_user_meta($id, self::STATUS, true); }

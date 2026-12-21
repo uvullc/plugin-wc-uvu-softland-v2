@@ -69,7 +69,7 @@ final class UVU_Customers_Admin {
         $auxiliary = UVU_Customers::text($_GET, 'auxiliary');
         $filter = UVU_Customers::text($_GET, 'state');
         $filters = ['' => 'Todos los estados', 'ACTIVE' => 'Vinculado', 'REVIEW_REQUIRED' => 'Contacto pendiente',
-            'UNLINKED' => 'Sin vínculo', 'REVIEW' => 'Requiere revisión'];
+            'UNLINKED' => 'Sin vínculo', 'REVIEW' => 'Requiere revisión', 'QUEUED' => 'En cola o reintento'];
         if (!isset($filters[$filter])) $filter = '';
         $page = max(1, absint(UVU_Customers::text($_GET, 'paged')));
         $query = ['orderby' => 'registered', 'order' => 'DESC', 'number' => 25, 'paged' => $page,
@@ -85,8 +85,8 @@ final class UVU_Customers_Admin {
             $query['search'] = '*' . $search . '*';
             $query['search_columns'] = ['user_login', 'user_email', 'display_name'];
         }
-        if ($filter !== '' || $auxiliary !== '') {
-            $exclude = in_array($filter, ['UNLINKED', 'REVIEW'], true);
+        if (in_array($filter, ['ACTIVE','REVIEW_REQUIRED','UNLINKED'], true) || $auxiliary !== '') {
+            $exclude = $filter === 'UNLINKED';
             $filter_ids = UVU_Customers::api('POST', 'links', [
                 'status' => in_array($filter, ['ACTIVE', 'REVIEW_REQUIRED'], true) ? $filter : '',
                 'auxiliary_code' => $exclude ? '' : $auxiliary,
@@ -99,10 +99,9 @@ final class UVU_Customers_Admin {
             } else {
                 $query[$exclude ? 'exclude' : 'include'] = $exclude ? (array) $filter_ids : ((array) $filter_ids ?: [0]);
             }
-            if ($filter === 'REVIEW') {
-                $query['meta_query'][] = ['key' => UVU_Customers::STATE, 'value' => 'REVIEW_REQUIRED'];
-            }
         }
+        if ($filter === 'REVIEW') $query['meta_query'][] = ['key' => UVU_Customers::STATE, 'value' => 'REVIEW_REQUIRED'];
+        if ($filter === 'QUEUED') $query['meta_query'][] = ['key' => UVU_Customers::STATE, 'value' => ['PENDING','RETRY_PENDING'], 'compare' => 'IN'];
         $users = new WP_User_Query($query);
         $accounts = $users->get_results();
         $links = $accounts ? UVU_Customers::api('POST', 'links', ['ids' => array_map('intval', wp_list_pluck($accounts, 'ID'))]) : [];
@@ -125,8 +124,7 @@ final class UVU_Customers_Admin {
             $profile = UVU_Customers::profile($user);
             $link = $by_id[$user->ID] ?? [];
             $status = UVU_Customers::status((int) $user->ID);
-            $state = $lookup_failed ? 'Sin verificar' : ($link ? ($link['status'] === 'ACTIVE' ? 'Vinculado' : 'Contacto pendiente') :
-                (['PENDING' => 'Pendiente de sincronización', 'REVIEW_REQUIRED' => 'Requiere revisión'][$status['state'] ?? ''] ?? 'Sin vínculo'));
+            $state = $lookup_failed ? 'Sin verificar' : self::link_state($link,$status);
             echo '<tr><td>' . esc_html($user->display_name) . '</td><td>' . esc_html($profile['email']) . '</td><td>'
                 . esc_html($profile['rut'] ?: '—') . '</td><td>' . esc_html($link['auxiliary_code'] ?? '—') . '</td><td>'
                 . esc_html($link ? (!empty($link['contact_ref']) ? 'Vinculado' : 'Pendiente') : '—') . '</td><td>'
@@ -138,6 +136,12 @@ final class UVU_Customers_Admin {
         if ($page > 1) echo '<a class="button" href="' . esc_url(self::url($filter_args + ['paged' => $page - 1])) . '">Anterior</a> ';
         if ($page * 25 < $users->get_total()) echo '<a class="button" href="' . esc_url(self::url($filter_args + ['paged' => $page + 1])) . '">Siguiente</a>';
         echo '</p>';
+    }
+
+    private static function link_state(array $link, array $status): string {
+        if (($link['status'] ?? '') === 'ACTIVE' && !empty($link['contact_ref'])) return 'Vinculado';
+        return (['PENDING' => 'Pendiente de sincronización', 'RETRY_PENDING' => 'Reintento programado',
+            'REVIEW_REQUIRED' => 'Requiere revisión'][$status['state'] ?? ''] ?? ($link ? 'Contacto pendiente' : 'Sin vínculo'));
     }
 
     private static function details(WP_User $user): void {
@@ -160,6 +164,8 @@ final class UVU_Customers_Admin {
         $link = $links[0] ?? [];
         if ($link) echo '<p>Auxiliar vinculado: <strong>' . esc_html($link['auxiliary_code']) . '</strong> · '
             . esc_html($link['status'] === 'ACTIVE' ? 'Contacto vinculado' : 'Contacto pendiente') . '</p>';
+        echo '<p>Sincronización: ' . esc_html(self::link_state($link,$status)) . '</p>';
+        if (!empty($status['updated_at'])) echo '<p class="description">Último cambio de estado: ' . esc_html(wp_date('d/m/Y H:i', (int) $status['updated_at'])) . '</p>';
         self::form('uvu_customer_manage');
         echo '<input type="hidden" name="customer_id" value="' . esc_attr($id) . '">';
         echo '<input type="hidden" name="expected_id" value="' . esc_attr($link['id'] ?? '') . '">';
@@ -171,6 +177,10 @@ final class UVU_Customers_Admin {
             echo '<p class="description">La actualización a Softland se limita a los campos habilitados en Configuración.</p>';
         } else {
             echo '<p class="description">Después de guardar la ficha puedes buscar el auxiliar, vincularlo o crearlo desde esta cuenta.</p>';
+        }
+        if (UVU_Customers::enabled() && (($link['status'] ?? '') !== 'ACTIVE' || empty($link['contact_ref']))) {
+            echo ' ';
+            submit_button('Guardar y reintentar sincronización', 'secondary', 'retry_sync', false);
         }
         echo '</form><hr><h2>Auxiliar y contacto en Softland</h2>';
         $rut = UVU_Customers::format_rut($profile['rut']);
@@ -278,7 +288,7 @@ final class UVU_Customers_Admin {
         self::setting_select('default_activity_code', 'Giro por defecto para personas', $activities, $default_activity,
             'Se usa al crear auxiliares sin razón social ni giro. Las empresas deben indicar su propio giro.');
         echo '<tr><th scope="row">Registro en Mi cuenta</th><td><label><input type="checkbox" name="enabled" value="1"'
-            . checked(UVU_Customers::enabled(), true, false) . '> Habilitar el formulario de clientes Softland</label></td></tr></table>';
+            . checked(UVU_Customers::enabled(), true, false) . '> Habilitar el formulario y sincronizar las nuevas cuentas de cliente</label></td></tr></table>';
 
         echo '<h2>Ficha comercial opcional</h2><p>Selecciona una condición de venta para crear la ficha comercial junto con el auxiliar.</p>';
         if (is_wp_error($commercial)) {
@@ -481,7 +491,7 @@ final class UVU_Customers_Admin {
         check_admin_referer('uvu_customer_manage');
         $user = self::customer(absint(UVU_Customers::text($_POST, 'customer_id')));
         $redirect = ['customer_id' => $user->ID];
-        if (isset($_POST['profile']) || isset($_POST['update_auxiliary'])) {
+        if (isset($_POST['profile']) || isset($_POST['update_auxiliary']) || isset($_POST['retry_sync'])) {
             $profile = UVU_Customers::posted_profile($_POST, $user->user_email);
             $catalogs = UVU_Customers::catalogs();
             if (is_wp_error($catalogs) && ($profile['region_code'] !== '' || $profile['commune_code'] !== '')) {
@@ -503,6 +513,10 @@ final class UVU_Customers_Admin {
                 }
             }
             UVU_Customers::save_profile((int) $user->ID, $profile);
+            if (isset($_POST['retry_sync'])) {
+                $queued = UVU_Customers::queue_customer((int) $user->ID);
+                self::finish($queued, $redirect, 'Ficha guardada. La sincronización quedó programada.');
+            }
             if (isset($_POST['update_auxiliary'])) {
                 $result = UVU_Customers::api('POST', 'update-auxiliary', $softland_profile + [
                     'customer_id' => (int) $user->ID, 'operator_id' => get_current_user_id(),
