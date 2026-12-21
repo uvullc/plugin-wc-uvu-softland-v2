@@ -43,13 +43,13 @@ final class UVU_Products_View {
         <?php
     }
 
-    public static function catalog($settings, $fields, $price_lists): void {
+    public static function catalog($settings, $fields, $price_lists, $warehouses): void {
         echo '<div class="uvu-admin-grid uvu-admin-wide-left">';
         echo '<section class="uvu-admin-card" aria-labelledby="uvu-origin-title"><header class="uvu-admin-card-head">'
             . '<h2 id="uvu-origin-title">Origen e inventario</h2></header>';
         if (self::valid_data($settings, ['connection_id', 'regular_price_source', 'manage_stock', 'effective_manage_stock',
             'warehouses', 'deduct_committed_stock', 'sync_softland_categories'])) {
-            if (is_array($settings['warehouses'])) self::origin_form($settings);
+            if (is_array($settings['warehouses'])) self::origin_form($settings, $warehouses);
             else self::notice('API 1 devolvió una lista de bodegas inválida.', true);
         }
         echo '</section><section class="uvu-admin-card" aria-labelledby="uvu-rules-title"><header class="uvu-admin-card-head">'
@@ -70,7 +70,7 @@ final class UVU_Products_View {
         echo '</section></div>';
     }
 
-    private static function origin_form(array $settings): void {
+    private static function origin_form(array $settings, $warehouses): void {
         self::open_form('uvu_products_catalog');
         ?>
         <input type="hidden" name="connection_id" value="<?php echo esc_attr($settings['connection_id']); ?>">
@@ -88,12 +88,7 @@ final class UVU_Products_View {
                 <p class="description">Valor efectivo: <?php echo esc_html($settings['effective_manage_stock'] === null
                     ? 'sin preferencia de la integración' : ($settings['effective_manage_stock'] ? 'activo' : 'inactivo')); ?>.</p>
             </div>
-            <div class="uvu-admin-field uvu-admin-full">
-                <label for="uvu-warehouses">Bodegas para stock web</label>
-                <textarea id="uvu-warehouses" name="warehouses" rows="3"
-                    aria-describedby="uvu-warehouses-help"><?php echo esc_textarea(implode("\n", $settings['warehouses'])); ?></textarea>
-                <p id="uvu-warehouses-help" class="description">Ingresa hasta 20 códigos de Softland, separados por comas o saltos de línea.</p>
-            </div>
+            <?php self::warehouse_picker($settings, $warehouses); ?>
             <div class="uvu-admin-full uvu-admin-checks uvu-admin-single">
                 <?php self::checkbox('deduct_committed_stock', $settings, 'Descontar el saldo comprometido en notas de venta'); ?>
                 <?php self::checkbox('sync_softland_categories', $settings, 'Usar los grupos y subgrupos de Softland'); ?>
@@ -101,6 +96,62 @@ final class UVU_Products_View {
         </div>
         <footer class="uvu-admin-card-foot"><?php submit_button('Guardar origen e inventario', 'primary', 'submit', false); ?></footer>
         </form>
+        <?php
+    }
+
+    private static function warehouse_picker(array $settings, $catalog): void {
+        $saved = [];
+        foreach ($settings['warehouses'] as $code) {
+            if (is_string($code)) $saved[strtoupper($code)] = $code;
+        }
+        $available = is_array($catalog) && ($catalog['connection_id'] ?? null) === $settings['connection_id']
+            && isset($catalog['items']) && is_array($catalog['items']);
+        $rows = [];
+        if ($available) {
+            foreach ($catalog['items'] as $item) {
+                if (!isset($item['code'], $item['name']) || !is_string($item['code']) || !is_string($item['name'])
+                    || !preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $item['code'])) continue;
+                $rows[strtoupper($item['code'])] ??= [$item['code'], $item['name']];
+            }
+        }
+        foreach (array_diff_key($saved, $rows) as $key => $code) {
+            $rows[$key] = [$code, $available ? 'No disponible en Softland' : 'Bodega guardada'];
+        }
+        ?>
+        <details class="uvu-admin-disclosure uvu-admin-full uvu-warehouse-picker" data-uvu-warehouse-picker>
+            <summary>Bodegas para stock web <span class="uvu-warehouse-count" data-uvu-warehouse-count aria-live="polite">
+                <?php echo esc_html(count($saved) . ' de 20 seleccionadas'); ?>
+            </span></summary>
+            <div class="uvu-warehouse-body">
+                <?php if ($available) { ?>
+                    <input type="hidden" name="warehouse_selection" value="1">
+                    <?php if ($rows) { ?>
+                        <div class="uvu-admin-field" data-uvu-warehouse-filter hidden>
+                            <label for="uvu-warehouse-search">Buscar bodega</label>
+                            <input id="uvu-warehouse-search" type="search" placeholder="Buscar por código o nombre" autocomplete="off">
+                        </div>
+                    <?php } else { ?>
+                        <p class="description">Softland no devolvió bodegas para esta conexión.</p>
+                    <?php } ?>
+                <?php } else { ?>
+                    <p class="description"><?php echo esc_html(is_wp_error($catalog) ? $catalog->get_error_message() : 'No se pudieron cargar las bodegas de esta conexión.'); ?> Se conservará la selección guardada.</p>
+                <?php } ?>
+                <?php if ($rows) { ?>
+                    <div class="uvu-warehouse-list" data-uvu-warehouse-list tabindex="0" role="group" aria-label="Bodegas de Softland">
+                        <div class="uvu-warehouse-columns" aria-hidden="true"><span></span><span>Código</span><span>Bodega</span></div>
+                        <?php foreach ($rows as $key => [$code, $name]) { ?>
+                            <label class="uvu-warehouse-row" data-uvu-warehouse-row>
+                                <input type="checkbox" name="warehouses[]" value="<?php echo esc_attr($code); ?>"<?php checked(isset($saved[$key])); disabled(!$available); ?>>
+                                <span><?php echo esc_html($code); ?></span><span><?php echo esc_html($name); ?></span>
+                            </label>
+                        <?php } ?>
+                        <p class="description uvu-warehouse-empty" data-uvu-warehouse-empty role="status" hidden>No hay bodegas que coincidan con la búsqueda.</p>
+                    </div>
+                <?php } ?>
+                <p class="description">El stock web suma las existencias de las bodegas seleccionadas.</p>
+                <p data-uvu-warehouse-limit class="description" role="status" hidden>Puedes seleccionar hasta 20 bodegas.</p>
+            </div>
+        </details>
         <?php
     }
 
