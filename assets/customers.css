@@ -193,6 +193,26 @@
 .uvu-customer-detail #uvu-customer-fields :is(.uvu-field-full, [data-uvu-activity]) {
     grid-column: 1 / -1;
 }
+.uvu-customer-import {
+    display: grid;
+    justify-items: start;
+    gap: 0.65rem;
+    padding: 0.85rem 0;
+    border-block: 1px solid #e9edf3;
+}
+.uvu-customer-import > div {
+    display: grid;
+    justify-items: start;
+    gap: 0.35rem;
+    width: 100%;
+}
+.uvu-customer-import[hidden],
+.uvu-customer-import > div[hidden],
+.uvu-customer-import [role="status"]:empty { display: none; }
+.uvu-customer-import [role="status"] {
+    margin: 0;
+    color: var(--uvu-detail-muted);
+}
 .uvu-customer-detail :is(#uvu-customer-fields, .uvu-customer-search, .uvu-customer-contact-field) label {
     display: block;
     margin-bottom: 0.25rem;

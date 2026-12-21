@@ -19,7 +19,7 @@ final class UVU_Products_Admin {
 
     public static function menu(): void {
         $icon = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php') . 'assets/uvu-menu.png';
-        add_menu_page('UVU Integración', 'UVU Integración', self::CAPABILITY, self::PAGE, [self::class, 'page'], $icon);
+        add_menu_page('Integración', 'Integración', self::CAPABILITY, self::PAGE, [self::class, 'page'], $icon);
         add_submenu_page(self::PAGE, 'Productos Softland', 'Productos Softland',
             self::CAPABILITY, self::PAGE, [self::class, 'page']);
     }
@@ -68,7 +68,7 @@ final class UVU_Products_Admin {
         } elseif (empty($connection['key'])) {
             UVU_Products_View::notice('Un administrador de WordPress debe configurar la conexión con UVU.', true);
         } elseif ($tab === 'catalog') {
-            UVU_Products_View::catalog(UVU_Products_Api::catalog_settings(), UVU_Products_Api::update_fields());
+            UVU_Products_View::catalog(UVU_Products_Api::catalog_settings(), UVU_Products_Api::update_fields(), UVU_Products_Api::price_lists());
         } elseif ($tab === 'sync') {
             UVU_Products_View::sync();
         } else {
@@ -152,8 +152,9 @@ final class UVU_Products_Admin {
             $fields[$key] = self::input($_POST, $key) === '1';
         }
         foreach (['regular_price_list_code', 'sale_price_list_code'] as $key) {
+            if (!array_key_exists($key, $_POST)) continue;
             $code = self::input($_POST, $key);
-            if ($code !== '' && !preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $code)) {
+            if (!is_string($_POST[$key]) || ($code !== '' && !preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $code))) {
                 self::finish(new WP_Error('uvu_price_list', 'Los códigos de lista deben contener letras, números, guiones o guiones bajos.'), 'catalog', '');
             }
             $fields[$key] = $code === '' ? null : $code;

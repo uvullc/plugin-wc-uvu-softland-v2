@@ -235,6 +235,15 @@ final class UVU_Customers_Admin {
         echo '<input type="hidden" name="customer_id" value="' . esc_attr($id) . '">'
             . '<input type="hidden" name="expected_id" value="' . esc_attr($link['id'] ?? '') . '">';
         UVU_Customers::fields($profile, $catalogs, false, true);
+        echo '<div class="uvu-customer-import uvu-field-full" id="uvu-load-profile" data-customer="' . esc_attr($id)
+            . '" data-linked-auxiliary="' . esc_attr($link['auxiliary_code'] ?? '')
+            . '" data-nonce="' . esc_attr(wp_create_nonce('uvu_customer_load_profile_' . $id)) . '" hidden>'
+            . '<button type="button" class="button" data-uvu-load>Cargar ficha desde Softland</button>'
+            . '<div data-uvu-choices hidden><label for="uvu-import-auxiliary">Auxiliar de Softland</label>'
+            . '<select id="uvu-import-auxiliary"></select><button type="button" class="button" data-uvu-select>Cargar auxiliar seleccionado</button></div>'
+            . '<div data-uvu-import-email hidden><label for="uvu-softland-email">Correo en Softland</label>'
+            . '<input type="email" id="uvu-softland-email" readonly></div>'
+            . '<p role="status" aria-live="polite" data-uvu-import-message></p></div>';
         echo '<div class="uvu-customer-card-foot"><div class="uvu-customer-actions">';
         submit_button('Guardar ficha en WordPress', 'secondary', 'profile', false);
         if ($link) submit_button('Guardar y actualizar auxiliar en Softland', 'primary', 'update_auxiliary', false);
@@ -246,6 +255,78 @@ final class UVU_Customers_Admin {
         if ($link) echo '<p>Solo se envían a Softland los campos habilitados en Configuración.</p>';
         else echo '<p>Guarda la ficha para poder buscar o crear el auxiliar de esta cuenta.</p>';
         echo '</div></form></section>';
+    }
+
+    public static function load_profile(): void {
+        if (!current_user_can(self::CAPABILITY)) wp_send_json_error(['message' => 'Acceso no autorizado.'], 403);
+        $id = absint(UVU_Customers::text($_POST, 'customer_id'));
+        check_ajax_referer('uvu_customer_load_profile_' . $id, 'nonce');
+        $user = self::customer($id);
+        $rut = UVU_Customers::format_rut(UVU_Customers::text($_POST, 'rut'));
+        if ($rut === '') wp_send_json_error(['message' => 'Ingresa un RUT válido.'], 400);
+
+        $code = UVU_Customers::text($_POST, 'auxiliary_code');
+        if (strlen($code) > 64) wp_send_json_error(['message' => 'Código auxiliar inválido.'], 400);
+        $lookup = ['rut' => $rut, 'admin' => true, 'by_rut' => $code === ''];
+        if ($code !== '') $lookup['auxiliary_code'] = $code;
+        $found = UVU_Customers::api('POST', 'lookup', $lookup);
+        if (is_wp_error($found)) wp_send_json_error(['message' => $found->get_error_message()], 503);
+        $candidates = array_values(array_filter($found['candidates'] ?? [], static function (array $candidate) use ($rut, $code) {
+            $candidate_rut = preg_replace('/[.\s-]/u', '', strtoupper((string) ($candidate['rut'] ?? '')));
+            $candidate_code = (string) ($candidate['auxiliary_code'] ?? '');
+            return $candidate_rut === str_replace(['.', '-'], '', $rut) && $candidate_code !== ''
+                && ($code === '' || $candidate_code === $code);
+        }));
+        if (!$candidates) wp_send_json_error(['message' => 'No se encontró un auxiliar para ese RUT.'], 404);
+        if (count($candidates) > 1 || !empty($found['truncated'])) {
+            wp_send_json_success(['candidates' => array_map(static function (array $candidate): array {
+                return ['code' => $candidate['auxiliary_code'], 'name' => $candidate['name'] ?? ''];
+            }, $candidates)]);
+        }
+
+        $row = $candidates[0];
+        $details = UVU_Customers::api('POST', 'contacts', ['auxiliary_code' => $row['auxiliary_code']]);
+        $contacts = is_array($details) ? ($details['contacts'] ?? []) : [];
+        $settings = UVU_Customers::api('GET', 'settings');
+        $default_activity = is_array($settings) ? ($settings['default_activity_code'] ?? '') : '';
+        $profile = self::softland_profile($row, $contacts, $user->user_email, $default_activity);
+        wp_send_json_success(['rut' => $rut, 'profile' => $profile,
+            'contacts_unavailable' => is_wp_error($details), 'auxiliary_code' => $row['auxiliary_code']]);
+    }
+
+    private static function softland_profile(array $row, array $contacts, string $account_email, string $default_activity): array {
+        $eligible = array_values(array_filter($contacts, static function (array $contact): bool {
+            return empty($contact['ambiguous']) && !empty($contact['name']);
+        }));
+        $contact = [];
+        foreach ([$account_email, $row['email'] ?? ''] as $email) {
+            if ($email === '') continue;
+            $matching = array_values(array_filter($eligible, static function (array $item) use ($email): bool {
+                return strcasecmp(trim((string) ($item['email'] ?? '')), trim($email)) === 0;
+            }));
+            if (count($matching) === 1) {
+                $contact = $matching[0];
+                break;
+            }
+        }
+        if (!$contact && count($contacts) === 1 && count($eligible) === 1) $contact = $eligible[0];
+
+        $activity = trim((string) ($row['activity_code'] ?? ''));
+        $business = sanitize_text_field((string) ($row['business_name'] ?? ''));
+        $name = sanitize_text_field((string) ($row['name'] ?? ''));
+        $personal = ($activity === '' && $business === '') || strcasecmp($activity, 'PAR') === 0
+            || ($default_activity !== '' && strcasecmp($activity, $default_activity) === 0);
+        $full_name = sanitize_text_field((string) ($contact['name'] ?? ($personal ? ($name ?: $business) : '')));
+        $parts = preg_split('/\s+/u', trim($full_name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $last_name = count($parts) > 1 ? array_pop($parts) : '';
+        return [
+            'first_name' => implode(' ', $parts), 'last_name' => $last_name,
+            'business_name' => $personal ? '' : ($name ?: $business), 'activity_code' => $personal ? '' : $activity,
+            'region_code' => (string) ($row['region_code'] ?? ''), 'commune_code' => (string) ($row['commune_code'] ?? ''),
+            'address' => sanitize_text_field((string) ($row['address'] ?? '')),
+            'phone' => sanitize_text_field((string) (($contact['phone'] ?? '') ?: ($row['phone'] ?? ''))),
+            'email' => sanitize_email((string) (($contact['email'] ?? '') ?: ($row['email'] ?? ''))),
+        ];
     }
 
     private static function link_panel(int $id, string $rut, array $link): void {
