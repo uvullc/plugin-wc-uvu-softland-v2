@@ -43,7 +43,7 @@ final class UVU_Products_View {
         <?php
     }
 
-    public static function catalog($settings, $fields): void {
+    public static function catalog($settings, $fields, $price_lists): void {
         echo '<div class="uvu-admin-grid uvu-admin-wide-left">';
         echo '<section class="uvu-admin-card" aria-labelledby="uvu-origin-title"><header class="uvu-admin-card-head">'
             . '<h2 id="uvu-origin-title">Origen e inventario</h2></header>';
@@ -56,7 +56,16 @@ final class UVU_Products_View {
             . '<h2 id="uvu-rules-title">Reglas de sincronización</h2></header>';
         if (self::valid_data($fields, array_merge(array_keys(self::UPDATE_FIELDS), ['regular_price_list_code', 'sale_price_list_code',
             'price_decimals', 'stock_decimals', 'web_disabled_action', 'softland_dimension_unit']))) {
-            self::fields_form($fields);
+            $options = null;
+            if (is_array($price_lists) && isset($price_lists['items']) && is_array($price_lists['items'])) {
+                $options = [];
+                foreach ($price_lists['items'] as $item) {
+                    if (!isset($item['code'], $item['name']) || !is_string($item['code']) || !is_string($item['name'])
+                        || !preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $item['code'])) continue;
+                    $options[$item['code']] = $item['name'] === $item['code'] ? $item['code'] : $item['name'] . ' (' . $item['code'] . ')';
+                }
+            }
+            self::fields_form($fields, $options, is_wp_error($price_lists) ? $price_lists->get_error_message() : '');
         }
         echo '</section></div>';
     }
@@ -95,15 +104,24 @@ final class UVU_Products_View {
         <?php
     }
 
-    private static function fields_form(array $fields): void {
+    private static function fields_form(array $fields, ?array $price_options, string $price_list_error): void {
         self::open_form('uvu_products_fields');
         ?>
         <div class="uvu-admin-card-body uvu-admin-fields">
-            <?php foreach (['regular_price_list_code' => 'Lista principal', 'sale_price_list_code' => 'Lista de oferta'] as $key => $label) { ?>
+            <?php foreach (['regular_price_list_code' => ['Lista principal', 'Usar el precio base de Softland'],
+                'sale_price_list_code' => ['Lista de oferta', 'Sin lista de oferta']] as $key => [$label, $empty]) {
+                $saved = $fields[$key] ?? '';
+                $options = ['' => $empty] + ($price_options ?? []);
+                if ($saved !== '' && !isset($options[$saved])) {
+                    $options[$saved] = $saved . ($price_options === null ? ' (guardada)' : ' (guardada, fuera del catálogo vigente)');
+                }
+                ?>
                 <label for="<?php echo esc_attr($key); ?>"><?php echo esc_html($label); ?>
-                    <input id="<?php echo esc_attr($key); ?>" name="<?php echo esc_attr($key); ?>" type="text"
-                        maxlength="24" pattern="[A-Za-z0-9_\-]{1,24}" value="<?php echo esc_attr($fields[$key] ?? ''); ?>">
+                    <?php self::select($key, $saved, $options, $price_options === null); ?>
                 </label>
+            <?php } ?>
+            <?php if ($price_options === null) { ?>
+                <p class="description uvu-admin-full"><?php echo esc_html($price_list_error ?: 'No se pudieron cargar las listas de Softland.'); ?> Se conservarán las selecciones guardadas.</p>
             <?php } ?>
             <label for="price_decimals">Decimales del precio
                 <?php self::select('price_decimals', $fields['price_decimals'] ?? '', ['' => 'Conservar precisión de Softland'] + range(0, 8)); ?>
@@ -259,8 +277,8 @@ final class UVU_Products_View {
             . checked(true, $data[$name], false) . '> ' . esc_html($label) . '</label>';
     }
 
-    private static function select(string $name, $current, array $options): void {
-        echo '<select id="' . esc_attr($name) . '" name="' . esc_attr($name) . '">';
+    private static function select(string $name, $current, array $options, bool $disabled = false): void {
+        echo '<select id="' . esc_attr($name) . '" name="' . esc_attr($name) . '"' . ($disabled ? ' disabled' : '') . '>';
         foreach ($options as $value => $label) {
             echo '<option value="' . esc_attr((string) $value) . '"' . selected((string) $current, (string) $value, false)
                 . '>' . esc_html((string) $label) . '</option>';

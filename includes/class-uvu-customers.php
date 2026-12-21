@@ -25,6 +25,7 @@ final class UVU_Customers {
         add_action(self::JOB, [self::class, 'sync_customer'], 10, 2);
         add_action('wp_ajax_uvu_customer_prefill', [self::class, 'prefill']);
         add_action('wp_ajax_nopriv_uvu_customer_prefill', [self::class, 'prefill']);
+        add_action('wp_ajax_uvu_customer_load_profile', [UVU_Customers_Admin::class, 'load_profile']);
         add_action('admin_menu', [UVU_Customers_Admin::class, 'menu']);
         add_action('admin_post_uvu_customer_manage', [UVU_Customers_Admin::class, 'save']);
         add_action('admin_post_uvu_customer_settings', [UVU_Customers_Admin::class, 'save_settings']);
@@ -300,8 +301,8 @@ final class UVU_Customers {
 
     public static function enqueue(): void {
         $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
-        wp_enqueue_style('uvu-customer-registration', $base . 'assets/customers.css', [], '0.2.10');
-        wp_enqueue_script('uvu-customer-registration', $base . 'assets/customers.js', [], '0.2.5', true);
+        wp_enqueue_style('uvu-customer-registration', $base . 'assets/customers.css', [], '0.2.14');
+        wp_enqueue_script('uvu-customer-registration', $base . 'assets/customers.js', [], '0.2.14', true);
         wp_localize_script('uvu-customer-registration', 'uvuCustomers', ['url' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('uvu_customer_prefill')]);
     }
 
@@ -504,12 +505,10 @@ final class UVU_Customers {
                 $visible = self::visible_catalogs($catalogs, self::hidden_locations());
                 $region = (string) ($result['profile']['region_code'] ?? '');
                 $commune = (string) ($result['profile']['commune_code'] ?? '');
-                $activity = (string) ($result['profile']['activity_code'] ?? '');
                 if (self::catalog_contains($visible['regions'], $region)) {
                     $profile['region_code'] = $region;
                     if (self::catalog_contains($visible['communes'], $commune, $region)) $profile['commune_code'] = $commune;
                 }
-                if (self::catalog_contains($visible['activities'], $activity)) $profile['activity_code'] = $activity;
             }
         }
         wp_send_json_success(['profile' => $profile ?: null]);

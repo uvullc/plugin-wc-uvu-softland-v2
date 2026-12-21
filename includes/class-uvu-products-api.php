@@ -47,6 +47,10 @@ final class UVU_Products_Api {
         return self::request($patch === null ? 'GET' : 'PATCH', '/update-fields', $patch);
     }
 
+    public static function price_lists() {
+        return self::request('GET', '/price-lists');
+    }
+
     public static function start_sync(string $mode) {
         $paths = ['CATALOG' => '', 'STOCK' => '/stock', 'PRICES' => '/prices'];
         if (!isset($paths[$mode])) {
@@ -77,7 +81,7 @@ final class UVU_Products_Api {
         }
         $args = [
             'method' => $method,
-            'timeout' => 12,
+            'timeout' => $path === '/price-lists' ? 25 : 12,
             'redirection' => 0,
             'limit_response_size' => 1048576,
             'headers' => ['X-API-Key' => $connection['key'], 'Accept' => 'application/json'],
@@ -114,10 +118,41 @@ final class UVU_Products_Api {
                 return new WP_Error('uvu_sync_start', $messages[$status]
                     ?? 'No se pudo confirmar el inicio. Revisa el Historial antes de reintentar.');
             }
+            if ($path === '/price-lists') return self::price_list_error($status, $decoded);
             return new WP_Error('uvu_api_error', $messages[$status] ?? 'API 1 no pudo completar la operación.');
         }
         return is_array($decoded) ? $decoded : new WP_Error('uvu_invalid_api', $starting
             ? 'API 1 devolvió una respuesta inesperada. Revisa el Historial antes de reintentar.'
             : 'API 1 devolvió una respuesta inválida.');
+    }
+
+    private static function price_list_error(int $status, $body): WP_Error {
+        $messages = [
+            'API2_NOT_FOUND' => 'Comprueba que API 2 esté actualizada y que la conexión Softland siga disponible.',
+            'API2_UNREACHABLE' => 'API 1 no pudo comunicarse con API 2.',
+            'SQL_PERMISSION_DENIED' => 'El usuario SQL requiere permiso de lectura sobre las listas de precios de Softland.',
+            'SQL_SCHEMA_MISMATCH' => 'No se encontró la tabla de listas de precios o alguna de sus columnas en Softland.',
+            'TLS_FAILED' => 'Falló la conexión TLS con Softland.',
+            'LOGIN_FAILED' => 'Softland rechazó las credenciales de conexión.',
+            'TIMEOUT' => 'Softland tardó demasiado en responder.',
+            'UNREACHABLE' => 'API 2 no pudo conectarse al servidor de Softland.',
+            'BUSY' => 'API 2 está ocupada. Vuelve a cargar la página en unos momentos.',
+        ];
+        $fallback = [
+            401 => 'API 1 rechazó la API key de la tienda.',
+            403 => 'La API key requiere el permiso PRODUCT_SYNC.',
+            404 => 'Comprueba la versión de API 1 y la conexión Softland de la tienda.',
+            409 => 'Revisa la conexión Softland predeterminada de la tienda.',
+            429 => 'API 1 está limitando las solicitudes. Vuelve a intentarlo en unos momentos.',
+            503 => 'La consulta a Softland no está disponible en este momento.',
+        ];
+        $reason = $body['reason'] ?? null;
+        $message = (is_string($reason) ? ($messages[$reason] ?? null) : null) ?? $fallback[$status]
+            ?? ($status === 400 && ($body['message'] ?? null) === 'Validation failed (uuid is expected)'
+                ? 'La versión de API 1 instalada todavía no reconoce la ruta de listas.'
+                : 'API 1 no pudo cargar las listas de precios (HTTP ' . $status . ').');
+        $correlation = $body['correlation_id'] ?? null;
+        if (is_string($correlation) && wp_is_uuid($correlation)) $message .= ' ID de seguimiento ' . $correlation . '.';
+        return new WP_Error('uvu_price_lists', $message);
     }
 }
