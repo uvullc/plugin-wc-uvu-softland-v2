@@ -435,7 +435,7 @@ final class UVU_Customers_Admin {
         if ($create) echo '<input type="hidden" name="create_auxiliary" value="1">';
         else {
             echo '<p class="uvu-customer-contact-field"><label for="uvu-contact-ref">Contacto</label> <select id="uvu-contact-ref" name="contact_ref">'
-                . '<option value="">Resolver por correo de la cuenta</option>';
+                . '<option value="">Resolver por nombre y correo de la cuenta</option>';
             foreach ($contacts as $contact) {
                 echo '<option value="' . esc_attr($contact['contact_ref']) . '"'
                     . selected($current, $contact['contact_ref'], false) . disabled(!empty($contact['ambiguous']), true, false) . '>'
