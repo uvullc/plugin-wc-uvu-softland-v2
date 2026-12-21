@@ -7,11 +7,13 @@ final class UVU_Customers_Admin {
     private const CAPABILITY = 'manage_woocommerce';
     private const COMMERCIAL = ['condition' => 'Condición de venta', 'category' => 'Categoría', 'channel' => 'Canal',
         'salesperson' => 'Vendedor', 'price_list' => 'Lista de precios', 'zone' => 'Zona', 'payment' => 'Condición de pago'];
+    private const AUXILIARY_FIELDS = ['name' => 'Nombre o razón social', 'activity_code' => 'Giro',
+        'location' => 'Región y comuna', 'address' => 'Dirección', 'phone' => 'Teléfono', 'email' => 'Correo'];
     private const COMMERCIAL_TABLES = ['condition' => 'cwtconv', 'category' => 'cwtcgau', 'channel' => 'cwtcana',
         'salesperson' => 'cwtvend', 'price_list' => 'iw_tlispre', 'zone' => 'cwtzona', 'payment' => 'CWTCVCL'];
 
     public static function menu(): void {
-        $hook = add_submenu_page('woocommerce', 'Clientes Softland', 'Clientes Softland',
+        $hook = add_submenu_page(UVU_Products_Admin::PAGE, 'Clientes Softland', 'Clientes Softland',
             self::CAPABILITY, self::PAGE, [self::class, 'page']);
         if ($hook) add_action('load-' . $hook, function () { add_action('admin_enqueue_scripts', [UVU_Customers::class, 'enqueue']); });
     }
@@ -154,6 +156,7 @@ final class UVU_Customers_Admin {
             UVU_Products_View::notice($catalogs->get_error_message(), true);
             $catalogs = [];
         }
+        $catalogs = UVU_Customers::visible_catalogs($catalogs, UVU_Customers::hidden_locations());
         $link = $links[0] ?? [];
         if ($link) echo '<p>Auxiliar vinculado: <strong>' . esc_html($link['auxiliary_code']) . '</strong> · '
             . esc_html($link['status'] === 'ACTIVE' ? 'Contacto vinculado' : 'Contacto pendiente') . '</p>';
@@ -161,7 +164,14 @@ final class UVU_Customers_Admin {
         echo '<input type="hidden" name="customer_id" value="' . esc_attr($id) . '">';
         echo '<input type="hidden" name="expected_id" value="' . esc_attr($link['id'] ?? '') . '">';
         UVU_Customers::fields($profile, $catalogs, false);
-        submit_button('Guardar ficha del cliente', 'secondary', 'profile', false);
+        submit_button('Guardar ficha en WordPress', 'secondary', 'profile', false);
+        if ($link) {
+            echo ' ';
+            submit_button('Guardar y actualizar auxiliar en Softland', 'primary', 'update_auxiliary', false);
+            echo '<p class="description">La actualización a Softland se limita a los campos habilitados en Configuración.</p>';
+        } else {
+            echo '<p class="description">Después de guardar la ficha puedes buscar el auxiliar, vincularlo o crearlo desde esta cuenta.</p>';
+        }
         echo '</form><hr><h2>Auxiliar y contacto en Softland</h2>';
         $rut = UVU_Customers::format_rut($profile['rut']);
         if (!$rut) {
@@ -262,6 +272,11 @@ final class UVU_Customers_Admin {
         ], $settings['auxiliary_code_format'] ?? 'BODY_DASH_DV', 'Ejemplos para 654.321-9 y 12.345.678-5. Las últimas tres opciones completan el cuerpo hasta ocho dígitos.');
         self::setting_select('contact_role', 'Cargo para contactos nuevos', ['' => 'Selecciona'] + self::options($catalogs['contact_roles']),
             $settings['contact_role'] ?? '', '', true);
+        $default_activity = $settings['default_activity_code'] ?? '';
+        $activities = ['' => 'Selecciona un giro'] + self::options($catalogs['activities']);
+        if ($default_activity !== '' && !isset($activities[$default_activity])) $activities[$default_activity] = $default_activity . ' (guardado)';
+        self::setting_select('default_activity_code', 'Giro por defecto para personas', $activities, $default_activity,
+            'Se usa al crear auxiliares sin razón social ni giro. Las empresas deben indicar su propio giro.');
         echo '<tr><th scope="row">Registro en Mi cuenta</th><td><label><input type="checkbox" name="enabled" value="1"'
             . checked(UVU_Customers::enabled(), true, false) . '> Habilitar el formulario de clientes Softland</label></td></tr></table>';
 
@@ -290,6 +305,11 @@ final class UVU_Customers_Admin {
             }
             echo '</table>';
         }
+        echo '<h2>Actualizar auxiliares existentes</h2><p>Elige los campos que se enviarán al pulsar «Guardar y actualizar auxiliar en Softland». Los campos vacíos conservan su valor en Softland.</p>';
+        echo '<table class="form-table" role="presentation">';
+        self::update_options('auxiliary_updates', 'Ficha del auxiliar', self::AUXILIARY_FIELDS, $settings['auxiliary_updates'] ?? []);
+        self::update_options('commercial_updates', 'Condiciones de venta', self::COMMERCIAL, $settings['commercial_updates'] ?? []);
+        echo '</table>';
         submit_button('Guardar configuración');
         echo '</form>';
     }
@@ -301,6 +321,16 @@ final class UVU_Customers_Admin {
             if ($code !== '') $options[$code] = $item['name'] ?: $code;
         }
         return $options;
+    }
+
+    private static function update_options(string $name, string $label, array $options, array $selected): void {
+        echo '<tr><th scope="row" id="uvu-' . esc_attr($name) . '">' . esc_html($label) . '</th><td>'
+            . '<fieldset aria-labelledby="uvu-' . esc_attr($name) . '">';
+        foreach ($options as $key => $option) {
+            echo '<label><input type="checkbox" name="' . esc_attr($name) . '[]" value="' . esc_attr($key)
+                . '"' . checked(in_array($key, $selected, true), true, false) . '> ' . esc_html($option) . '</label><br>';
+        }
+        echo '</fieldset></td></tr>';
     }
 
     private static function setting_select(string $key, string $label, array $options, string $value, string $help = '', bool $required = false): void {
@@ -428,7 +458,9 @@ final class UVU_Customers_Admin {
             self::finish(new WP_Error('uvu_no_locations', 'Deja visible al menos una región con una comuna para habilitar el registro.'), $redirect, '');
         }
         $settings = [];
-        foreach (['lookup_mode', 'auxiliary_code_format', 'contact_role'] as $key) $settings[$key] = UVU_Customers::text($_POST, $key);
+        foreach (['lookup_mode', 'auxiliary_code_format', 'contact_role', 'default_activity_code'] as $key) $settings[$key] = UVU_Customers::text($_POST, $key);
+        $settings['auxiliary_updates'] = self::checked_codes('auxiliary_updates', array_keys(self::AUXILIARY_FIELDS));
+        $settings['commercial_updates'] = self::checked_codes('commercial_updates', array_keys(self::COMMERCIAL));
         if (UVU_Customers::text($_POST, 'commercial_present') === '1') {
             if (isset($_POST['commercial_condition']) && UVU_Customers::text($_POST, 'commercial_condition') === '') {
                 $settings['commercial'] = null;
@@ -449,12 +481,45 @@ final class UVU_Customers_Admin {
         check_admin_referer('uvu_customer_manage');
         $user = self::customer(absint(UVU_Customers::text($_POST, 'customer_id')));
         $redirect = ['customer_id' => $user->ID];
-        if (isset($_POST['profile'])) {
+        if (isset($_POST['profile']) || isset($_POST['update_auxiliary'])) {
             $profile = UVU_Customers::posted_profile($_POST, $user->user_email);
             $catalogs = UVU_Customers::catalogs();
+            if (is_wp_error($catalogs) && ($profile['region_code'] !== '' || $profile['commune_code'] !== '')) {
+                self::finish($catalogs, $redirect, '');
+            }
+            if (is_array($catalogs)) $catalogs = UVU_Customers::visible_catalogs($catalogs, UVU_Customers::hidden_locations());
             $errors = UVU_Customers::validate($profile, $catalogs, false);
             if ($errors) self::finish(new WP_Error('uvu_profile', implode(' ', $errors)), $redirect, '');
+            $softland_profile = $profile;
+            if ($profile['commune_code'] === '') {
+                $saved = UVU_Customers::profile($user);
+                if ($profile['region_code'] === '' && (!is_array($catalogs)
+                    || !UVU_Customers::catalog_contains($catalogs['regions'], $saved['region_code']))) {
+                    $profile['region_code'] = $saved['region_code'];
+                }
+                if ($profile['region_code'] === $saved['region_code'] && $saved['commune_code'] !== '' && (!is_array($catalogs)
+                    || !UVU_Customers::catalog_contains($catalogs['communes'], $saved['commune_code'], $saved['region_code']))) {
+                    $profile['commune_code'] = $saved['commune_code'];
+                }
+            }
             UVU_Customers::save_profile((int) $user->ID, $profile);
+            if (isset($_POST['update_auxiliary'])) {
+                $result = UVU_Customers::api('POST', 'update-auxiliary', $softland_profile + [
+                    'customer_id' => (int) $user->ID, 'operator_id' => get_current_user_id(),
+                    'expected_id' => UVU_Customers::text($_POST, 'expected_id'),
+                    'name' => trim($profile['first_name'] . ' ' . $profile['last_name']),
+                ]);
+                if (is_wp_error($result)) self::finish(new WP_Error('uvu_update_auxiliary',
+                    'Ficha guardada en WordPress. ' . $result->get_error_message()), $redirect, '');
+                $status = $result['commercial_status'] ?? '';
+                if ($status === 'AMBIGUOUS' || $status === 'MISSING_CONDITION') {
+                    $details = $status === 'AMBIGUOUS' ? 'Hay varias fichas comerciales para este código.'
+                        : 'No hay ficha comercial. Habilita una condición de venta para crearla.';
+                    $summary = empty($result['fields']) ? 'Ficha guardada en WordPress.' : 'Se actualizaron los campos disponibles del auxiliar.';
+                    self::finish(new WP_Error('uvu_commercial_review', $summary . ' ' . $details), $redirect, '');
+                }
+                self::finish($result, $redirect, 'Ficha guardada y campos habilitados actualizados en Softland.');
+            }
             self::finish(true, $redirect, 'Ficha guardada.');
         }
         if (!isset($_POST['link'])) self::finish(new WP_Error('uvu_link', 'Acción inválida.'), $redirect, '');

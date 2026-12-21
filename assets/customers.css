@@ -75,9 +75,8 @@
 .uvu-activity-options .is-active {
     background: #e9f0f7;
 }
-.uvu-activity-options[hidden],
-#uvu-customer-fields .uvu-activity-native[hidden] {
-    display: none;
+.uvu-activity-options[hidden] {
+    display: none !important;
 }
 #uvu-customer-fields :is(.input-text, select) {
     max-width: 100%;

@@ -1,0 +1,7 @@
+#adminmenu #toplevel_page_uvu-softland-products .wp-menu-image img {
+    box-sizing: content-box;
+    width: 24px;
+    height: 18px;
+    object-fit: contain;
+    padding: 8px 0 0;
+}

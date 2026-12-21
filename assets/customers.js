@@ -1,10 +1,22 @@
 (() => {
     const normalizeName = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
+    function formatRut(value) {
+        const raw = value.trim().toUpperCase().replace(/[.-]/g, '');
+        if (!/^[1-9]\d{0,7}[\dK]$/.test(raw)) return '';
+        const body = raw.slice(0, -1);
+        const digit = raw.slice(-1);
+        const remainder = 11 - [...body].reverse().reduce((sum, number, i) => sum + Number(number) * (2 + i % 6), 0) % 11;
+        if (digit !== (remainder === 11 ? '0' : remainder === 10 ? 'K' : String(remainder))) return '';
+        return body.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '-' + digit;
+    }
+
     function searchableActivity(select, wrapper) {
         const options = [...select.options].filter(option => option.value && !option.disabled);
         const label = wrapper.querySelector('label');
         if (!label || !options.length) return null;
+        wrapper.querySelector('#uvu-activity-search')?.remove();
+        wrapper.querySelector('label[for="uvu-activity-search"]')?.remove();
 
         const control = document.createElement('div');
         control.className = 'uvu-activity-picker';
@@ -24,11 +36,11 @@
         list.setAttribute('role', 'listbox');
         list.setAttribute('aria-label', 'Giros disponibles');
         input.setAttribute('aria-controls', list.id);
-        control.append(input, list);
-        select.before(control);
-        select.hidden = true;
-        select.classList.add('uvu-activity-native');
-        select.required = false;
+        const code = document.createElement('input');
+        code.type = 'hidden';
+        code.name = select.name;
+        control.append(input, list, code);
+        select.replaceWith(control);
         label.htmlFor = input.id;
 
         let matches = [];
@@ -36,6 +48,7 @@
         let committed = select.value;
         function sync() {
             committed = select.value;
+            code.value = committed;
             input.value = options.find(option => option.value === committed)?.text ?? '';
             input.setCustomValidity('');
         }
@@ -90,6 +103,7 @@
         input.addEventListener('click', () => { if (list.hidden) open(Boolean(select.value)); });
         input.addEventListener('input', () => {
             select.value = '';
+            code.value = '';
             input.setCustomValidity(input.value.trim() ? 'Selecciona un giro de la lista.' : '');
             select.dispatchEvent(new Event('change', { bubbles: true }));
             open();
@@ -113,7 +127,7 @@
         });
         input.addEventListener('blur', close);
         sync();
-        return { input, sync };
+        return { input, code, sync };
     }
 
     const field = name => document.getElementById('uvu_' + name);
@@ -123,6 +137,8 @@
     const activity = field('activity_code');
     const rut = field('rut');
     if (!region || !commune || !business || !activity || !rut) return;
+    if (rut.dataset.uvuInitialized) return;
+    rut.dataset.uvuInitialized = '1';
 
     const form = rut.form;
     const registration = region.required;
@@ -144,12 +160,17 @@
         const constraint = picker ? picker.input : activity;
         constraint.disabled = !visible;
         constraint.required = visible && registration;
+        if (picker) picker.code.disabled = !visible;
         if (visible && !activity.value && suggestedActivity) activity.value = suggestedActivity;
         picker?.sync();
     };
 
     region.addEventListener('change', updateCommunes);
     business.addEventListener('input', updateActivity);
+    rut.addEventListener('blur', () => {
+        const formatted = formatRut(rut.value);
+        if (formatted) rut.value = formatted;
+    });
     updateCommunes();
     updateActivity();
 
@@ -184,16 +205,6 @@
         picker?.sync();
     }
 
-    function validRut() {
-        const raw = rut.value.trim().toUpperCase().replace(/[.-]/g, '');
-        if (!/^[1-9]\d{0,7}[\dK]$/.test(raw)) return '';
-        const body = raw.slice(0, -1);
-        const digit = raw.slice(-1);
-        const remainder = 11 - [...body].reverse().reduce((sum, number, i) => sum + Number(number) * (2 + i % 6), 0) % 11;
-        if (digit !== (remainder === 11 ? '0' : remainder === 10 ? 'K' : String(remainder))) return '';
-        return body.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '-' + digit;
-    }
-
     function fill(input, value) {
         if (!value || input.value || !Array.from(input.options).some(option => option.value === value && !option.disabled)) return;
         input.value = value;
@@ -201,7 +212,7 @@
     }
 
     async function prefill() {
-        const identity = validRut();
+        const identity = formatRut(rut.value);
         if (!identity || identity === lastLookup) return;
         rut.value = identity;
         lastLookup = identity;

@@ -88,6 +88,9 @@ final class UVU_Customers {
         if ($code === 200 && is_array($body)) return $body;
         if ($code === 200 && $method === 'GET' && $path === 'settings' && in_array(trim($raw), ['', 'null'], true)) return null;
         if ($path === 'commercial-catalogs') return self::commercial_error($code, is_array($body) ? $body : []);
+        if ($path === 'update-auxiliary' && ($body['reason'] ?? '') === 'CUSTOMER_UPDATE_AUDIT') {
+            return new WP_Error('uvu_update_audit', 'Softland confirmó la operación, pero no se pudo guardar su auditoría.', $code);
+        }
         if ($code === 403) return new WP_Error('uvu_customer_forbidden', 'La API key requiere los permisos de clientes CUSTOMER_LOOKUP y CUSTOMER_WRITE.', $code);
         $message = in_array($code, [400, 409], true) && is_string($body['message'] ?? null)
             ? $body['message'] : 'No se pudo completar la operación de clientes en Softland.';
@@ -234,6 +237,7 @@ final class UVU_Customers {
 
     public static function fields(array $profile, array $catalogs, bool $required): void {
         echo '<div id="uvu-customer-fields">';
+        $profile['rut'] = self::format_rut($profile['rut']) ?: $profile['rut'];
         foreach (['rut' => ['RUT', 12, true], 'first_name' => ['Nombre del contacto', 60, true],
             'last_name' => ['Apellido del contacto', 60, true], 'business_name' => ['Razón social', 120, false]] as $key => $spec) {
             self::input_field($key, $spec[0], $profile[$key], $spec[1], $required && $spec[2]);
@@ -278,8 +282,8 @@ final class UVU_Customers {
 
     public static function enqueue(): void {
         $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
-        wp_enqueue_style('uvu-customer-registration', $base . 'assets/customers.css', [], '0.2.4');
-        wp_enqueue_script('uvu-customer-registration', $base . 'assets/customers.js', [], '0.2.4', true);
+        wp_enqueue_style('uvu-customer-registration', $base . 'assets/customers.css', [], '0.2.5');
+        wp_enqueue_script('uvu-customer-registration', $base . 'assets/customers.js', [], '0.2.5', true);
         wp_localize_script('uvu-customer-registration', 'uvuCustomers', ['url' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('uvu_customer_prefill')]);
     }
 

@@ -5,11 +5,12 @@ defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-uvu-products-view.php';
 
 final class UVU_Products_Admin {
-    private const PAGE = 'uvu-softland-products';
+    public const PAGE = 'uvu-softland-products';
     private const CAPABILITY = 'manage_woocommerce';
 
     public static function register(): void {
         add_action('admin_menu', [self::class, 'menu']);
+        add_action('admin_enqueue_scripts', [self::class, 'menu_style']);
         add_action('admin_post_uvu_products_connect', [self::class, 'save_connection']);
         add_action('admin_post_uvu_products_catalog', [self::class, 'save_catalog']);
         add_action('admin_post_uvu_products_fields', [self::class, 'save_fields']);
@@ -17,8 +18,16 @@ final class UVU_Products_Admin {
     }
 
     public static function menu(): void {
-        add_submenu_page('woocommerce', 'Productos Softland', 'Productos Softland',
+        $icon = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php') . 'assets/uvu-menu.png';
+        add_menu_page('UVU Integración', 'UVU Integración', self::CAPABILITY, self::PAGE, [self::class, 'page'], $icon);
+        add_submenu_page(self::PAGE, 'Productos Softland', 'Productos Softland',
             self::CAPABILITY, self::PAGE, [self::class, 'page']);
+    }
+
+    public static function menu_style(): void {
+        if (!current_user_can(self::CAPABILITY)) return;
+        $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
+        wp_enqueue_style('uvu-softland-menu', $base . 'assets/menu.css', [], '0.2.5');
     }
 
     public static function url(string $tab, array $parameters = []): string {
