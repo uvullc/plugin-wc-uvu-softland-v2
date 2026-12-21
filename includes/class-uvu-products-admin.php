@@ -19,7 +19,7 @@ final class UVU_Products_Admin {
 
     public static function menu(): void {
         $icon = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php') . 'assets/uvu-menu.png';
-        add_menu_page('UVU Integración', 'UVU Integración', self::CAPABILITY, self::PAGE, [self::class, 'page'], $icon);
+        add_menu_page('Integración', 'Integración', self::CAPABILITY, self::PAGE, [self::class, 'page'], $icon);
         add_submenu_page(self::PAGE, 'Productos Softland', 'Productos Softland',
             self::CAPABILITY, self::PAGE, [self::class, 'page']);
     }
@@ -28,8 +28,12 @@ final class UVU_Products_Admin {
         if (!current_user_can(self::CAPABILITY)) return;
         $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
         wp_enqueue_style('uvu-softland-menu', $base . 'assets/menu.css', [], '0.2.5');
-        if (in_array(self::input($_GET, 'page'), [self::PAGE, UVU_Customers_Admin::PAGE], true)) {
-            wp_enqueue_style('uvu-softland-admin', $base . 'assets/admin.css', [], '0.2.10');
+        $page = self::input($_GET, 'page');
+        if (in_array($page, [self::PAGE, UVU_Customers_Admin::PAGE], true)) {
+            wp_enqueue_style('uvu-softland-admin', $base . 'assets/admin.css', [], '0.2.18');
+        }
+        if ($page === self::PAGE && in_array(self::input($_GET, 'tab'), ['', 'catalog'], true)) {
+            wp_enqueue_script('uvu-softland-warehouses', $base . 'assets/warehouses.js', [], '0.2.18', true);
         }
     }
 
@@ -68,7 +72,9 @@ final class UVU_Products_Admin {
         } elseif (empty($connection['key'])) {
             UVU_Products_View::notice('Un administrador de WordPress debe configurar la conexión con UVU.', true);
         } elseif ($tab === 'catalog') {
-            UVU_Products_View::catalog(UVU_Products_Api::catalog_settings(), UVU_Products_Api::update_fields());
+            $settings = UVU_Products_Api::catalog_settings();
+            $warehouses = !is_wp_error($settings) ? UVU_Products_Api::warehouses() : null;
+            UVU_Products_View::catalog($settings, UVU_Products_Api::update_fields(), UVU_Products_Api::price_lists(), $warehouses);
         } elseif ($tab === 'sync') {
             UVU_Products_View::sync();
         } else {
@@ -103,29 +109,33 @@ final class UVU_Products_Admin {
         $source = self::input($_POST, 'regular_price_source');
         $tracking = self::input($_POST, 'manage_stock');
         $connection_id = self::input($_POST, 'connection_id');
-        $warehouses = preg_split('/[\s,]+/', self::input($_POST, 'warehouses'), -1, PREG_SPLIT_NO_EMPTY);
         if (!in_array($source, ['', 'PRECIO_VTA', 'PRECIO_BOL'], true) || !in_array($tracking, ['', '1', '0'], true)
-            || !wp_is_uuid($connection_id) || $warehouses === false || count($warehouses) > 20
-            || count(array_unique(array_map('strtoupper', $warehouses))) !== count($warehouses)) {
+            || !wp_is_uuid($connection_id)) {
             self::finish(new WP_Error('uvu_catalog', 'Revisa la conexión o los valores ingresados.'), 'catalog', '');
         }
-        foreach ($warehouses as $code) {
-            if (!preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $code)) {
-                self::finish(new WP_Error('uvu_warehouse', 'Ingresa códigos de bodega válidos, separados por comas o saltos de línea.'), 'catalog', '');
-            }
-        }
-        if ($tracking === '1' && !$warehouses) {
-            self::finish(new WP_Error('uvu_warehouse', 'Agrega al menos una bodega para activar el seguimiento de stock.'), 'catalog', '');
-        }
-        $result = UVU_Products_Api::catalog_settings([
+        $patch = [
             'regular_price_source' => $source === '' ? null : $source,
             'manage_stock' => $tracking === '' ? null : $tracking === '1',
             'deduct_committed_stock' => self::input($_POST, 'deduct_committed_stock') === '1',
             'sync_softland_categories' => self::input($_POST, 'sync_softland_categories') === '1',
-            'warehouses' => $warehouses,
-            'expected_connection_id' => $connection_id,
-        ]);
-        self::finish($result, 'catalog', 'Origen e inventario guardados.');
+        ];
+        if (self::input($_POST, 'warehouse_selection') === '1') {
+            $codes = wp_unslash($_POST['warehouses'] ?? []);
+            if (!is_array($codes) || count($codes) > 20) {
+                self::finish(new WP_Error('uvu_warehouse', 'Selecciona hasta 20 bodegas de Softland.'), 'catalog', '');
+            }
+            foreach ($codes as $code) {
+                if (!is_string($code) || !preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $code)) {
+                    self::finish(new WP_Error('uvu_warehouse', 'Revisa los códigos de las bodegas seleccionadas.'), 'catalog', '');
+                }
+            }
+            if (count(array_unique(array_map('strtoupper', $codes))) !== count($codes) || ($tracking === '1' && !$codes)) {
+                self::finish(new WP_Error('uvu_warehouse', 'Selecciona bodegas distintas y al menos una si activas el seguimiento de stock.'), 'catalog', '');
+            }
+            $patch['warehouses'] = array_values($codes);
+            $patch['expected_connection_id'] = $connection_id;
+        }
+        self::finish(UVU_Products_Api::catalog_settings($patch), 'catalog', 'Origen e inventario guardados.');
     }
 
     public static function save_fields(): void {
@@ -152,8 +162,9 @@ final class UVU_Products_Admin {
             $fields[$key] = self::input($_POST, $key) === '1';
         }
         foreach (['regular_price_list_code', 'sale_price_list_code'] as $key) {
+            if (!array_key_exists($key, $_POST)) continue;
             $code = self::input($_POST, $key);
-            if ($code !== '' && !preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $code)) {
+            if (!is_string($_POST[$key]) || ($code !== '' && !preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $code))) {
                 self::finish(new WP_Error('uvu_price_list', 'Los códigos de lista deben contener letras, números, guiones o guiones bajos.'), 'catalog', '');
             }
             $fields[$key] = $code === '' ? null : $code;

@@ -22,6 +22,7 @@ $files = @(
     'assets/admin.css',
     'assets/customers.css',
     'assets/customers.js',
+    'assets/warehouses.js',
     'assets/menu.css',
     'assets/uvu-menu.png',
     'includes/class-uvu-customers-admin.php',

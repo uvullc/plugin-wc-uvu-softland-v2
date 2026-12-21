@@ -1,6 +1,6 @@
 # UVU Softland para WooCommerce
 
-Integra una tienda WooCommerce con Softland desde el menú **UVU Integración** de WordPress.
+Integra una tienda WooCommerce con Softland desde el menú **Integración** de WordPress.
 
 ## Funciones
 
@@ -11,7 +11,7 @@ Integra una tienda WooCommerce con Softland desde el menú **UVU Integración** 
 
 1. Descarga el ZIP instalable de [GitHub Releases](https://github.com/uvullc/plugin-wc-uvu-softland-v2/releases).
 2. En WordPress, ve a **Plugins → Añadir nuevo → Subir plugin**, selecciona el ZIP y activa el plugin.
-3. Abre **UVU Integración**. Si tu tienda aún no está conectada, solicita a tu equipo de soporte los datos de configuración.
+3. Abre **Integración**. Si tu tienda aún no está conectada, solicita a tu equipo de soporte los datos de configuración.
 
 Las nuevas versiones aparecen en **Plugins → Plugins instalados** cuando hay una actualización disponible.
 

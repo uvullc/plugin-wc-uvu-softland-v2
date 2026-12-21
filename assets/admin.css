@@ -157,6 +157,23 @@
 }
 .uvu-admin-disclosure summary { color: var(--uvu-detail-accent); font-weight: 600; cursor: pointer; }
 .uvu-admin-disclosure fieldset { margin-top: 0.75rem; }
+.uvu-warehouse-count { float: right; margin-left: 0.5rem; color: var(--uvu-detail-muted); font-weight: 400; }
+.uvu-warehouse-body { display: grid; min-width: 0; gap: 0.55rem; margin-top: 0.75rem; }
+.uvu-warehouse-picker [hidden] { display: none; }
+.uvu-warehouse-list { max-height: 15rem; overflow: auto; overscroll-behavior: contain; border: 1px solid #d5deea; border-radius: 8px; }
+.uvu-warehouse-columns, .uvu-warehouse-row {
+    display: grid;
+    grid-template-columns: 1.2rem minmax(3.5rem, 24%) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.55rem 0.75rem;
+    overflow-wrap: anywhere;
+}
+.uvu-warehouse-columns { position: sticky; top: 0; z-index: 1; background: #f5f7fa; color: var(--uvu-detail-muted); font-weight: 600; }
+.uvu-warehouse-row { border-top: 1px solid #e9edf3; }
+.uvu-warehouse-row:has(input:checked), .uvu-warehouse-row:hover { background: #f2f6ff; }
+.uvu-warehouse-row input { margin: 0; }
+.uvu-warehouse-empty { padding: 0.55rem 0.75rem; }
 .uvu-admin-scroll { overflow-x: auto; }
 .uvu-admin-table.widefat { width: 100%; border: 0; box-shadow: none; }
 .uvu-admin-table.widefat :is(th, td) {

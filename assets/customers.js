@@ -145,7 +145,6 @@
     const status = document.getElementById('uvu-prefill-status');
     const activityRow = activity.closest('[data-uvu-activity]');
     const picker = activityRow && searchableActivity(activity, activityRow);
-    let suggestedActivity = '';
     const updateCommunes = () => {
         for (const option of commune.options) {
             if (!option.value) continue;
@@ -161,7 +160,6 @@
         constraint.disabled = !visible;
         constraint.required = visible && registration;
         if (picker) picker.code.disabled = !visible;
-        if (visible && !activity.value && suggestedActivity) activity.value = suggestedActivity;
         picker?.sync();
     };
 
@@ -174,7 +172,106 @@
     updateCommunes();
     updateActivity();
 
-    if (!registration || !form || !status) return;
+    if (!registration) {
+        const box = document.getElementById('uvu-load-profile');
+        if (!box || typeof uvuCustomers === 'undefined') return;
+        field('phone')?.closest('.form-row')?.after(box);
+        const load = box.querySelector('[data-uvu-load]');
+        const choices = box.querySelector('[data-uvu-choices]');
+        const choice = choices.querySelector('select');
+        const selectAuxiliary = box.querySelector('[data-uvu-select]');
+        const emailRow = box.querySelector('[data-uvu-import-email]');
+        const importedEmail = emailRow.querySelector('input');
+        const message = box.querySelector('[data-uvu-import-message]');
+        let request;
+        box.hidden = false;
+
+        async function loadProfile(code = '') {
+            const identity = formatRut(rut.value);
+            if (!identity) {
+                message.textContent = 'Ingresa un RUT válido antes de cargar la ficha.';
+                rut.focus();
+                return;
+            }
+            if (!code) choices.hidden = true;
+            const controller = new AbortController();
+            request = controller;
+            load.disabled = selectAuxiliary.disabled = true;
+            message.textContent = 'Consultando Softland…';
+            try {
+                const body = new URLSearchParams({ action: 'uvu_customer_load_profile', nonce: box.dataset.nonce,
+                    customer_id: box.dataset.customer, rut: identity, auxiliary_code: code });
+                const response = await fetch(uvuCustomers.url, { method: 'POST', body, credentials: 'same-origin', signal: controller.signal });
+                const result = await response.json();
+                if (request !== controller) return;
+                if (!result.success) {
+                    message.textContent = result.data?.message ?? 'No se pudo cargar la ficha.';
+                    return;
+                }
+                const data = result.data;
+                if (Array.isArray(data.candidates)) {
+                    choice.replaceChildren(new Option('Selecciona un auxiliar', ''),
+                        ...data.candidates.map(aux => new Option(aux.code + (aux.name ? ' · ' + aux.name : ''), aux.code)));
+                    choices.hidden = false;
+                    message.textContent = 'Hay varios auxiliares con el mismo RUT. Selecciona cuál quieres cargar.';
+                    choice.focus();
+                    return;
+                }
+                const profile = data.profile;
+                rut.value = data.rut;
+                for (const key of ['first_name', 'last_name', 'address', 'phone']) {
+                    const input = field(key);
+                    if (profile[key] && (input.maxLength < 0 || profile[key].length <= input.maxLength)) input.value = profile[key];
+                }
+                business.value = profile.business_name;
+                const hasActivity = Array.from(activity.options).some(option => option.value === profile.activity_code);
+                activity.value = hasActivity ? profile.activity_code : '';
+                updateActivity();
+                const hasRegion = Array.from(region.options).some(option => option.value === profile.region_code);
+                if (profile.region_code && hasRegion) {
+                    region.value = profile.region_code;
+                    updateCommunes();
+                    if (Array.from(commune.options).some(option => option.value === profile.commune_code && !option.disabled)) {
+                        commune.value = profile.commune_code;
+                    }
+                }
+                importedEmail.value = profile.email;
+                emailRow.hidden = !profile.email;
+                const notices = ['Ficha de ' + data.auxiliary_code + ' cargada. Revisa los datos antes de guardar.'];
+                if (data.contacts_unavailable) notices.push('No se pudo consultar el listado de contactos.');
+                if ((profile.region_code && region.value !== profile.region_code) || (profile.commune_code && commune.value !== profile.commune_code)) {
+                    notices.push('La ubicación de Softland no está disponible en las opciones visibles de la tienda.');
+                }
+                if (box.dataset.linkedAuxiliary && box.dataset.linkedAuxiliary !== data.auxiliary_code) {
+                    notices.push('El auxiliar cargado es distinto al vínculo de esta cuenta. Revisa el vínculo antes de actualizar Softland.');
+                }
+                message.textContent = notices.join(' ');
+            } catch {
+                if (request === controller) message.textContent = 'No se pudo cargar la ficha. Intenta nuevamente.';
+            } finally {
+                if (request === controller) {
+                    request = undefined;
+                    load.disabled = selectAuxiliary.disabled = false;
+                }
+            }
+        }
+        load.addEventListener('click', () => loadProfile());
+        selectAuxiliary.addEventListener('click', () => {
+            if (choice.value) loadProfile(choice.value);
+            else choice.focus();
+        });
+        rut.addEventListener('input', () => {
+            request?.abort();
+            request = undefined;
+            load.disabled = selectAuxiliary.disabled = false;
+            choices.hidden = emailRow.hidden = true;
+            importedEmail.value = '';
+            message.textContent = '';
+        });
+        return;
+    }
+
+    if (!form || !status) return;
     const email = form.querySelector('input[name=email]');
     const emailRow = email?.closest('.form-row, p');
     const phoneRow = field('phone')?.closest('.form-row, p');
@@ -196,7 +293,6 @@
         activeRequest = undefined;
         lastLookup = '';
         status.textContent = '';
-        suggestedActivity = '';
         for (const [input, value] of autoFilled) {
             if (input.value === value) input.value = '';
         }
@@ -234,12 +330,7 @@
                 fill(region, profile.region_code);
                 updateCommunes();
                 if (region.value === profile.region_code) fill(commune, profile.commune_code);
-                if (!activity.value && !picker?.input.value.trim()) suggestedActivity = profile.activity_code ?? '';
-                if (!activity.disabled && !picker?.input.value.trim()) {
-                    fill(activity, suggestedActivity);
-                    if (autoFilled.has(activity)) picker?.sync();
-                }
-                status.textContent = 'Revisa los datos precargados y completa los campos restantes.';
+                status.textContent = 'Revisa la región y comuna y completa los datos restantes.';
             } else {
                 status.textContent = '';
             }
@@ -250,13 +341,7 @@
         }
     }
 
-    for (const input of [region, commune, activity]) input.addEventListener('change', () => {
-        autoFilled.delete(input);
-        if (input === activity) suggestedActivity = '';
-    });
-    business.addEventListener('input', () => {
-        if (!activity.disabled && suggestedActivity && activity.value === suggestedActivity) autoFilled.set(activity, suggestedActivity);
-    });
+    for (const input of [region, commune]) input.addEventListener('change', () => autoFilled.delete(input));
     rut.addEventListener('input', clearSuggestions);
     rut.addEventListener('blur', prefill);
 })();
