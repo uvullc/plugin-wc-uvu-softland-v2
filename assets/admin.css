@@ -125,6 +125,7 @@
 .uvu-admin-filters { grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 0.85fr) auto; align-items: end; }
 .uvu-admin-single { grid-template-columns: minmax(0, 1fr); }
 .uvu-admin-full { grid-column: 1 / -1; }
+.uvu-sales-shipping:has(option[value="FREIGHT"]:checked) .uvu-sales-shipping-sku { display: none; }
 .uvu-admin-field,
 .uvu-admin-fields > label,
 .uvu-admin-filters > label { display: grid; align-content: start; min-width: 0; gap: 0.3rem; }

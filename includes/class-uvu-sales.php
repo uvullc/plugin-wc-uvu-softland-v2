@@ -151,8 +151,16 @@ final class UVU_Sales {
             if ($value !== '' && !$found) echo '<option selected value="' . esc_attr($value) . '">' . esc_html($value . ' (guardado)') . '</option>';
             echo '</select><p class="description">' . esc_html($unavailable ? 'No se pudo consultar este catálogo de Softland.' : $help) . '</p></div>';
         }
-        echo '<div class="uvu-admin-field uvu-admin-full"><label for="uvu-sale-shipping">SKU de despacho</label><input id="uvu-sale-shipping" name="shipping_sku" maxlength="128" value="'
-            . esc_attr($settings['shipping_sku'] ?? '') . '"><p class="description">Producto de Softland que se usará en pedidos con un costo de envío.</p></div>';
+        $shipping_mode = ($settings['shipping_mode'] ?? '') === 'FREIGHT' ? 'FREIGHT' : 'PRODUCT';
+        echo '<div class="uvu-admin-full uvu-admin-fields uvu-sales-shipping">'
+            . '<div class="uvu-admin-field uvu-admin-full"><label for="uvu-sale-shipping-mode">Registrar despacho como</label>'
+            . '<select id="uvu-sale-shipping-mode" name="shipping_mode" aria-describedby="uvu-sale-shipping-help">'
+            . '<option value="PRODUCT"' . selected($shipping_mode, 'PRODUCT', false) . '>Producto de Softland</option>'
+            . '<option value="FREIGHT"' . selected($shipping_mode, 'FREIGHT', false) . '>Flete en la nota de venta</option></select>'
+            . '<p id="uvu-sale-shipping-help" class="description">El modo Flete guarda el valor neto del despacho en la cabecera de la nota.</p></div>'
+            . '<div class="uvu-admin-field uvu-admin-full uvu-sales-shipping-sku"><label for="uvu-sale-shipping">SKU de despacho</label>'
+            . '<input id="uvu-sale-shipping" name="shipping_sku" maxlength="128" value="'
+            . esc_attr($settings['shipping_sku'] ?? '') . '"><p class="description">Se usa al registrar el despacho como producto.</p></div></div>';
         echo '</div><footer class="uvu-admin-card-foot">';
         submit_button('Guardar configuración', 'primary', 'submit', false);
         echo '</footer></form></section>';
@@ -194,7 +202,8 @@ final class UVU_Sales {
     public static function save(): void {
         if (!current_user_can('manage_options')) wp_die('Acceso no autorizado.', '', ['response' => 403]);
         check_admin_referer('uvu_sales_settings');
-        $data = ['enabled' => self::value($_POST, 'enabled') === '1', 'shipping_sku' => self::value($_POST, 'shipping_sku')];
+        $data = ['enabled' => self::value($_POST, 'enabled') === '1', 'shipping_sku' => self::value($_POST, 'shipping_sku'),
+            'shipping_mode' => self::value($_POST, 'shipping_mode')];
         foreach (array_keys(self::FIELDS) as $key) $data[$key] = self::value($_POST, $key);
         $response = self::api('PATCH', '/settings', $data);
         if (!is_wp_error($response)) {
