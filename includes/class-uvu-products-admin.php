@@ -29,8 +29,8 @@ final class UVU_Products_Admin {
         $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
         wp_enqueue_style('uvu-softland-menu', $base . 'assets/menu.css', [], '0.2.5');
         $page = self::input($_GET, 'page');
-        if (in_array($page, [self::PAGE, UVU_Customers_Admin::PAGE], true)) {
-            wp_enqueue_style('uvu-softland-admin', $base . 'assets/admin.css', [], '0.2.18');
+        if (in_array($page, [self::PAGE, UVU_Customers_Admin::PAGE, UVU_Sales::PAGE], true)) {
+            wp_enqueue_style('uvu-softland-admin', $base . 'assets/admin.css', [], '0.2.20');
         }
         if ($page === self::PAGE && in_array(self::input($_GET, 'tab'), ['', 'catalog'], true)) {
             wp_enqueue_script('uvu-softland-warehouses', $base . 'assets/warehouses.js', [], '0.2.18', true);

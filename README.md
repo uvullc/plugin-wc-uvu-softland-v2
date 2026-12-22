@@ -6,6 +6,7 @@ Integra una tienda WooCommerce con Softland desde el menú **Integración** de W
 
 - **Productos Softland**. Sincroniza el catálogo, el stock o los precios y consulta el resultado en **Historial**.
 - **Clientes Softland**. Consulta el estado de las cuentas de WooCommerce y administra su vínculo con auxiliares y contactos de Softland.
+- **Ventas Softland**. Configura el envío de pedidos pagados como notas de venta y consulta su estado y folio en el historial.
 
 ## Instalación y actualizaciones
 
