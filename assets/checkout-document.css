@@ -1,0 +1,93 @@
+.uvu-checkout-document {
+    border: 0;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 0;
+}
+
+.uvu-checkout-document:not(.wc-block-components-checkout-step) {
+    margin: 0 0 1.5em;
+}
+
+.uvu-checkout-document legend {
+    padding: 0;
+}
+
+.uvu-checkout-document .uvu-document-title {
+    font-weight: 600;
+    margin-bottom: 0.75em;
+}
+
+.uvu-document-choices:not(.wc-block-components-radio-control) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5em 1.5em;
+}
+
+.uvu-document-option {
+    align-items: center;
+    display: inline-flex;
+    gap: 0.35em;
+}
+
+.uvu-checkout-document [data-uvu-invoice] {
+    margin-top: 1em;
+}
+
+.uvu-invoice-fields {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.uvu-invoice-fields > div,
+.wc-block-checkout__form .uvu-invoice-fields > .wc-blocks-components-select,
+.wc-block-components-form .uvu-invoice-fields > .wc-block-components-text-input {
+    margin: 0;
+    min-width: 0;
+}
+
+.uvu-checkout-document [hidden],
+.uvu-checkout-document [data-uvu-invoice-status]:empty {
+    display: none;
+}
+
+.uvu-invoice-text {
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+.uvu-invoice-fields .form-row input,
+.uvu-invoice-fields .form-row select {
+    width: 100%;
+}
+
+.uvu-invoice-fields .wc-blocks-components-select__select {
+    padding-inline-end: 2.25em;
+}
+
+.uvu-invoice-fields .select2-container .wc-blocks-components-select__select {
+    background: none;
+    border-color: currentColor;
+    color: inherit;
+    line-height: 25px;
+    min-height: 50px;
+    padding-block: 16px 0;
+    padding-inline-end: 2.25em;
+}
+
+.uvu-invoice-fields .select2-container .wc-blocks-components-select__select .select2-selection__rendered {
+    color: inherit;
+    line-height: inherit;
+    padding-inline: 0;
+}
+
+.uvu-invoice-fields .wc-blocks-components-select__select .select2-selection__arrow {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .uvu-invoice-fields {
+        grid-template-columns: 1fr;
+    }
+}

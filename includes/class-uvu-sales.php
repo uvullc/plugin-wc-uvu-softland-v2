@@ -2,6 +2,8 @@
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-uvu-sales-history.php';
+
 final class UVU_Sales {
     public const PAGE = 'uvu-softland-sales';
     private const ENABLED = 'uvu_softland_sales_enabled';
@@ -19,11 +21,16 @@ final class UVU_Sales {
         add_action('admin_menu', [self::class, 'menu']);
         add_action('admin_post_uvu_sales_settings', [self::class, 'save']);
         add_action('admin_post_uvu_sales_retry', [self::class, 'retry']);
+        add_action('admin_post_uvu_sales_recover', [self::class, 'recover_history']);
         add_action('woocommerce_payment_complete', [self::class, 'capture']);
         add_action('woocommerce_order_status_processing', [self::class, 'capture']);
         add_action('woocommerce_order_status_completed', [self::class, 'capture']);
         add_action(self::HOOK, [self::class, 'notify']);
         add_action('rest_api_init', [self::class, 'routes']);
+    }
+
+    public static function checkout_enabled(): bool {
+        return (bool) get_option(self::ENABLED);
     }
 
     public static function capture($id): void {
@@ -78,7 +85,7 @@ final class UVU_Sales {
         add_submenu_page(UVU_Products_Admin::PAGE, 'Ventas Softland', 'Ventas Softland', 'manage_woocommerce', self::PAGE, [self::class, 'page']);
     }
 
-    private static function api(string $method, string $route, ?array $body = null) {
+    public static function api(string $method, string $route, ?array $body = null) {
         $connection = UVU_Products_Api::connection();
         if (empty($connection['url']) || empty($connection['key'])) return new WP_Error('uvu_sales_api', 'Configura primero la conexión de la tienda con UVU.');
         $headers = ['X-API-Key' => $connection['key'], 'Accept' => 'application/json'];
@@ -114,7 +121,7 @@ final class UVU_Sales {
             UVU_Products_View::notice($notice['text'], $notice['error']);
         }
         if ($tab === 'settings') self::settings();
-        else self::history();
+        else UVU_Sales_History::render();
         echo '</div>';
     }
 
@@ -152,6 +159,12 @@ final class UVU_Sales {
             echo '</select><p class="description">' . esc_html($unavailable ? 'No se pudo consultar este catálogo de Softland.' : $help) . '</p></div>';
         }
         $shipping_mode = ($settings['shipping_mode'] ?? '') === 'FREIGHT' ? 'FREIGHT' : 'PRODUCT';
+        $discount_mode = $settings['discount_mode'] ?? 'LINE';
+        echo '<div class="uvu-admin-field uvu-admin-full"><label for="uvu-sale-discount-mode">Registrar descuentos</label>'
+            . '<select id="uvu-sale-discount-mode" name="discount_mode" aria-describedby="uvu-sale-discount-help">'
+            . '<option value="LINE"' . selected($discount_mode, 'LINE', false) . '>Por línea</option>'
+            . '<option value="HEADER_WHEN_MATCHES"' . selected($discount_mode, 'HEADER_WHEN_MATCHES', false) . '>Cabecera cuando cuadren los montos</option></select>'
+            . '<p id="uvu-sale-discount-help" class="description">Si el descuento global no reproduce los importes de WooCommerce, se conserva por línea.</p></div>';
         echo '<div class="uvu-admin-full uvu-admin-fields uvu-sales-shipping">'
             . '<div class="uvu-admin-field uvu-admin-full"><label for="uvu-sale-shipping-mode">Registrar despacho como</label>'
             . '<select id="uvu-sale-shipping-mode" name="shipping_mode" aria-describedby="uvu-sale-shipping-help">'
@@ -166,44 +179,11 @@ final class UVU_Sales {
         echo '</footer></form></section>';
     }
 
-    private static function history(): void {
-        $before = absint(self::value($_GET, 'before'));
-        $history = self::api('GET', $before ? '?before=' . $before : '');
-        if (is_wp_error($history)) { UVU_Products_View::notice($history->get_error_message(), true); return; }
-        $labels = ['PENDING'=>'Pendiente','RUNNING'=>'En proceso','WAITING_CUSTOMER'=>'Esperando vínculo','RETRY_PENDING'=>'Reintento programado',
-            'REVIEW_REQUIRED'=>'Requiere revisión','SENT'=>'Enviado','IGNORED'=>'No elegible'];
-        echo '<div class="uvu-admin-card uvu-admin-scroll"><table class="widefat striped uvu-admin-table"><thead><tr>';
-        foreach (['Pedido','Auxiliar','Estado','Folio Softland','Detalle','Acción'] as $heading) echo '<th scope="col">' . esc_html($heading) . '</th>';
-        echo '</tr></thead><tbody>';
-        if (empty($history['items'])) echo '<tr><td colspan="6">Todavía no hay pedidos registrados.</td></tr>';
-        foreach ((array) ($history['items'] ?? []) as $row) {
-            $id = (int) $row['order_id'];
-            $state = (string) $row['state'];
-            $order = function_exists('wc_get_order') ? wc_get_order($id) : null;
-            echo '<tr><td>' . ($order ? '<a href="' . esc_url($order->get_edit_order_url()) . '">#' . esc_html($id) . '</a>' : '#' . esc_html($id)) . '</td>';
-            foreach ([$row['auxiliary_code'] ?? '—', $labels[$state] ?? $state, $row['softland_folio'] ?? '—', ($row['message'] ?? '') ?: '—'] as $cell) {
-                echo '<td>' . esc_html((string) $cell) . '</td>';
-            }
-            echo '<td>';
-            if (in_array($state, ['REVIEW_REQUIRED','WAITING_CUSTOMER','RETRY_PENDING'], true)) {
-                self::form('uvu_sales_retry');
-                echo '<input type="hidden" name="order_id" value="' . esc_attr($id) . '">';
-                submit_button('Reintentar', 'secondary', 'submit', false);
-                echo '</form>';
-            }
-            echo '</td></tr>';
-        }
-        echo '</tbody></table></div><div class="uvu-admin-actions uvu-admin-after-grid">';
-        if ($before) echo '<a class="button" href="' . esc_url(self::url('history')) . '">Pedidos recientes</a>';
-        if (!empty($history['next_before'])) echo '<a class="button" href="' . esc_url(self::url('history', ['before' => (int) $history['next_before']])) . '">Pedidos anteriores</a>';
-        echo '</div>';
-    }
-
     public static function save(): void {
         if (!current_user_can('manage_options')) wp_die('Acceso no autorizado.', '', ['response' => 403]);
         check_admin_referer('uvu_sales_settings');
         $data = ['enabled' => self::value($_POST, 'enabled') === '1', 'shipping_sku' => self::value($_POST, 'shipping_sku'),
-            'shipping_mode' => self::value($_POST, 'shipping_mode')];
+            'shipping_mode' => self::value($_POST, 'shipping_mode'), 'discount_mode' => self::value($_POST, 'discount_mode') ?: 'LINE'];
         foreach (array_keys(self::FIELDS) as $key) $data[$key] = self::value($_POST, $key);
         $response = self::api('PATCH', '/settings', $data);
         if (!is_wp_error($response)) {
@@ -221,23 +201,38 @@ final class UVU_Sales {
         self::finish($response, 'history', 'Pedido encolado para reintentar.');
     }
 
-    private static function form(string $action): void {
+    public static function recover_history(): void {
+        if (!current_user_can('manage_woocommerce')) wp_die('Acceso no autorizado.', '', ['response' => 403]);
+        $id = absint(self::value($_POST, 'order_id'));
+        check_admin_referer('uvu_sales_recover_' . $id);
+        $order = wc_get_order($id);
+        $response = self::checkout_enabled() && UVU_Sales_History::eligible($order)
+            ? self::api('POST', '/recover', ['order_id' => $id])
+            : new WP_Error('uvu_sales_recover', 'El pedido debe estar pagado y corresponder a un cliente registrado.');
+        if (!is_wp_error($response) && empty($response['accepted'])) {
+            $response = new WP_Error('uvu_sales_recover', 'El pedido ya está en el historial o el envío de ventas está desactivado.');
+        }
+        self::finish($response, 'history', 'Pedido encolado para enviar a Softland.');
+    }
+
+    public static function form(string $action, ?string $nonce = null): void {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="' . esc_attr($action) . '">';
-        wp_nonce_field($action);
+        wp_nonce_field($nonce ?? $action);
     }
 
     private static function value(array $source, string $key): string {
         return isset($source[$key]) && is_string($source[$key]) ? trim(wp_unslash($source[$key])) : '';
     }
 
-    private static function url(string $tab, array $params = []): string {
+    public static function url(string $tab, array $params = []): string {
         return add_query_arg(['page' => self::PAGE, 'tab' => $tab] + $params, admin_url('admin.php'));
     }
 
     private static function finish($result, string $tab, string $message): void {
         $error = is_wp_error($result);
         set_transient('uvu_sales_notice_' . get_current_user_id(), ['error'=>$error,'text'=>$error ? $result->get_error_message() : $message], MINUTE_IN_SECONDS);
-        wp_safe_redirect(self::url($tab));
+        $return = $tab === 'history' ? wp_get_referer() : false;
+        wp_safe_redirect($return ?: self::url($tab));
         exit;
     }
 }
