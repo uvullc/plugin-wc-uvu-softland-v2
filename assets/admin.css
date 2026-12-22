@@ -123,6 +123,25 @@
 .uvu-admin-fields,
 .uvu-admin-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .uvu-admin-filters { grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 0.85fr) auto; align-items: end; }
+.uvu-sales-filters { display: grid; gap: 0.85rem; margin-bottom: 1rem; padding: 1rem; }
+.uvu-admin-filters.uvu-sales-basic { grid-template-columns: minmax(10rem, 1.45fr) minmax(14rem, 1.45fr) minmax(9rem, 1fr); }
+.uvu-sales-date-range { min-width: 0; margin: 0; padding: 0; border: 0; }
+.uvu-sales-date-range legend { padding: 0; font-weight: 600; }
+.uvu-admin-filters.uvu-sales-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.uvu-admin-filters.uvu-sales-dates > label { color: var(--uvu-detail-muted); font-weight: 400; font-size: 12px; }
+.uvu-sales-dates input { color: var(--uvu-detail-text); }
+.uvu-sales-advanced summary { width: fit-content; }
+.uvu-admin-filters.uvu-sales-advanced-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0.75rem; }
+.uvu-sales-active-filters { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 12px; background: #edf2fb; color: var(--uvu-detail-text); font-size: 12px; font-weight: 500; }
+.uvu-sales-filter-actions { justify-content: flex-end; }
+@media (max-width: 900px) {
+    .uvu-admin-filters.uvu-sales-basic { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+    .uvu-sales-basic > label:first-child { grid-column: 1 / -1; }
+    .uvu-admin-filters.uvu-sales-advanced-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+    .uvu-admin-filters.uvu-sales-basic, .uvu-admin-filters.uvu-sales-advanced-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .uvu-admin-single { grid-template-columns: minmax(0, 1fr); }
 .uvu-admin-full { grid-column: 1 / -1; }
 .uvu-sales-shipping:has(option[value="FREIGHT"]:checked) .uvu-sales-shipping-sku { display: none; }
@@ -223,7 +242,7 @@
 @media (max-width: 860px) {
     .uvu-admin-grid { grid-template-columns: minmax(0, 1fr); }
     .uvu-admin-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .uvu-admin-filters > label:first-of-type { grid-column: 1 / -1; }
+    .uvu-admin-filters:not(.uvu-sales-dates, .uvu-sales-advanced-fields) > label:first-of-type { grid-column: 1 / -1; }
     .uvu-admin-filters .button { justify-self: start; }
 }
 @media (max-width: 600px) {
