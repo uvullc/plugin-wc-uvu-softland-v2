@@ -28,6 +28,7 @@ $files = @(
     'includes/class-uvu-customers-admin.php',
     'includes/class-uvu-customers.php',
     'includes/class-uvu-plugin-updates.php',
+    'includes/class-uvu-sales.php',
     'includes/class-uvu-products-admin.php',
     'includes/class-uvu-products-api.php',
     'includes/class-uvu-products-view.php'

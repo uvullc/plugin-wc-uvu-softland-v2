@@ -29,7 +29,7 @@ final class UVU_Products_Admin {
         $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
         wp_enqueue_style('uvu-softland-menu', $base . 'assets/menu.css', [], '0.2.5');
         $page = self::input($_GET, 'page');
-        if (in_array($page, [self::PAGE, UVU_Customers_Admin::PAGE], true)) {
+        if (in_array($page, [self::PAGE, UVU_Customers_Admin::PAGE, UVU_Sales::PAGE], true)) {
             wp_enqueue_style('uvu-softland-admin', $base . 'assets/admin.css', [], '0.2.18');
         }
         if ($page === self::PAGE && in_array(self::input($_GET, 'tab'), ['', 'catalog'], true)) {
