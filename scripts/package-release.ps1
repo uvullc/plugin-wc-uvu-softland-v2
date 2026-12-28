@@ -18,6 +18,7 @@ if (Test-Path -LiteralPath $archivePath) { throw "Ya existe $archivePath." }
 
 $files = @(
     'README.md',
+    'CHANGELOG.md',
     'uvu-softland-products.php',
     'assets/admin.css',
     'assets/checkout-document.css',

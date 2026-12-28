@@ -10,6 +10,7 @@ final class UVU_Sales {
     private const OUTBOX = 'uvu_softland_sale_outbox_';
     private const HOOK = 'uvu_softland_notify_sale';
     private const FIELDS = [
+        'document_user' => ['Usuario de Softland', 'Genera la nota y, si corresponde, también registra su aprobación.'],
         'warehouse' => ['Bodega de venta', 'Bodega que quedará registrada en la nota de venta.'],
         'salesperson' => ['Vendedor', 'Si se deja vacío, usa el vendedor del auxiliar cuando sea único.'],
         'condition' => ['Condición de venta', 'Si se deja vacía, usa la condición del auxiliar.'],
@@ -142,7 +143,7 @@ final class UVU_Sales {
         foreach (self::FIELDS as $key => [$label, $help]) {
             $value = (string) ($settings[$key] ?? '');
             $options = is_array($catalogs[$key] ?? null) ? $catalogs[$key] : [];
-            $unavailable = $catalog_error || isset($catalogs['unavailable'][$key]);
+            $unavailable = $catalog_error || isset($catalogs['unavailable'][$key]) || !isset($catalogs[$key]);
             echo '<div class="uvu-admin-field"><label for="uvu-sale-' . esc_attr($key) . '">' . esc_html($label) . '</label>';
             if ($unavailable) echo '<input type="hidden" name="' . esc_attr($key) . '" value="' . esc_attr($value) . '">';
             echo '<select id="uvu-sale-' . esc_attr($key) . '" name="' . esc_attr($key) . '"' . disabled($unavailable,true,false) . '>';
@@ -150,13 +151,20 @@ final class UVU_Sales {
             $found = false;
             foreach ($options as $option) {
                 $code = (string) ($option['code'] ?? '');
-                if (!preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $code)) continue;
+                if ($key === 'document_user' ? $code === '' : !preg_match('/\A[A-Za-z0-9_-]{1,24}\z/', $code)) continue;
                 if ($value === $code) $found = true;
                 echo '<option value="' . esc_attr($code) . '"' . selected($value,$code,false) . '>'
                     . esc_html(($option['name'] ?? $code) . ' (' . $code . ')') . '</option>';
             }
             if ($value !== '' && !$found) echo '<option selected value="' . esc_attr($value) . '">' . esc_html($value . ' (guardado)') . '</option>';
             echo '</select><p class="description">' . esc_html($unavailable ? 'No se pudo consultar este catálogo de Softland.' : $help) . '</p></div>';
+        }
+        echo '<label class="uvu-admin-full"><input type="checkbox" name="auto_approve" value="1"'
+            . checked(!empty($settings['auto_approve']), true, false)
+            . '> Aprobar automáticamente las notas de venta</label>'
+            . '<p class="description uvu-admin-full">Si desmarcas esta opción, la nota quedará pendiente de aprobación en Softland.</p>';
+        if (!$catalog_error && empty($catalogs['manual_approval'])) {
+            UVU_Products_View::notice('La aprobación manual requiere validar el estado pendiente de esta instalación de Softland.', true);
         }
         $shipping_mode = ($settings['shipping_mode'] ?? '') === 'FREIGHT' ? 'FREIGHT' : 'PRODUCT';
         $discount_mode = $settings['discount_mode'] ?? 'LINE';
@@ -184,6 +192,7 @@ final class UVU_Sales {
         check_admin_referer('uvu_sales_settings');
         $data = ['enabled' => self::value($_POST, 'enabled') === '1', 'shipping_sku' => self::value($_POST, 'shipping_sku'),
             'shipping_mode' => self::value($_POST, 'shipping_mode'), 'discount_mode' => self::value($_POST, 'discount_mode') ?: 'LINE'];
+        $data['auto_approve'] = self::value($_POST, 'auto_approve') === '1';
         foreach (array_keys(self::FIELDS) as $key) $data[$key] = self::value($_POST, $key);
         $response = self::api('PATCH', '/settings', $data);
         if (!is_wp_error($response)) {

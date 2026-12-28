@@ -1,4 +1,6 @@
-# UVU Softland para WooCommerce
+# UVU Softland para WooCommerce · 1.0.0
+
+[Historial de cambios](CHANGELOG.md)
 
 Integra una tienda WooCommerce con Softland desde el menú **Integración** de WordPress.
 
@@ -17,3 +19,12 @@ Integra una tienda WooCommerce con Softland desde el menú **Integración** de W
 Las nuevas versiones aparecen en **Plugins → Plugins instalados** cuando hay una actualización disponible.
 
 **Requisitos**. WordPress 6.5 o superior, PHP 7.4 o superior y WooCommerce activo.
+
+## Configuración de ventas en 1.0.0
+
+Antes de actualizar, pausa los envíos y revisa los pedidos pendientes. Actualiza primero API Softland, después API Core y por último el plugin. En **Integración → Ventas Softland → Configuración**, selecciona un usuario desbloqueado de la empresa y guarda la configuración antes de reanudar los envíos.
+
+- Con **Aprobar automáticamente** activo, se registra la aprobación con el mismo usuario que genera la nota.
+- Con la opción desactivada, la nota queda pendiente de aprobación en Softland. El cálculo de stock comprometido de la integración solo incluye notas aprobadas.
+
+El envío automático requiere una cuenta registrada, pago informado y estado procesando o completado. Se excluye el pago contra entrega. Revisa en **Historial** los pedidos pagados antes de la activación o durante una pausa. Confirma que no tengan folio antes de solicitar un envío manual.
