@@ -1,26 +1,64 @@
 name: Preparar versión del plugin
 
 on:
+  pull_request:
   push:
+    branches: [develop, release, main]
     tags:
       - 'v*.*.*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    if: github.repository == 'uvullc/plugin-wc-uvu-softland-v2'
+  integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mariadb:10.6
+        env:
+          MARIADB_ROOT_PASSWORD: m4-local-only
+          MARIADB_DATABASE: uvu_m4
+        ports:
+          - 56831:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Comprobar sintaxis PHP
+          fetch-depth: 0
+      - name: Sintaxis y actualizador
         run: |
           php -l uvu-softland-products.php
-          find includes -type f -name '*.php' -print0 | xargs -0 -n 1 php -l
+          find includes tests -name '*.php' -print0 | xargs -0 -n 1 php -l
           php tests/plugin-updates.php
+      - name: Preparar WordPress y WooCommerce aislados
+        run: |
+          curl -fsSL --retry 3 https://wordpress.org/wordpress-6.9.4.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://downloads.wordpress.org/plugin/woocommerce.10.6.1.zip -o "$RUNNER_TEMP/wc.zip"
+          unzip -q "$RUNNER_TEMP/wc.zip" -d "$RUNNER_TEMP/wordpress/wp-content/plugins"
+          git archive --format=zip --prefix=uvu-softland-products/ -o "$RUNNER_TEMP/base.zip" v0.2.25 README.md assets includes uvu-softland-products.php
+      - name: Instalación y actualización con HPOS y almacenamiento clásico
+        shell: pwsh
+        env:
+          UVU_M4_PASSWORD: m4-local-only
+        run: |
+          $zip = ./scripts/package-release.ps1 -OutputDirectory "$env:RUNNER_TEMP/candidate"
+          ./tests/integration.ps1 -Root "$env:RUNNER_TEMP/wordpress" -Baseline "$env:RUNNER_TEMP/base.zip" -Candidate $zip
+
+  release:
+    needs: integration
+    permissions:
+      contents: write
+    if: github.repository == 'uvullc/plugin-wc-uvu-softland-v2' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Empaquetar el plugin
         id: package
         shell: pwsh

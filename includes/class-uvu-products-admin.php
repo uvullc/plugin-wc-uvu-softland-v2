@@ -18,7 +18,7 @@ final class UVU_Products_Admin {
     }
 
     public static function menu(): void {
-        $icon = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php') . 'assets/uvu-menu.png';
+        $icon = add_query_arg('ver', UVU_SOFTLAND_VERSION, plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php') . 'assets/uvu-menu.png');
         add_menu_page('Integración', 'Integración', self::CAPABILITY, self::PAGE, [self::class, 'page'], $icon);
         add_submenu_page(self::PAGE, 'Productos Softland', 'Productos Softland',
             self::CAPABILITY, self::PAGE, [self::class, 'page']);
@@ -27,13 +27,13 @@ final class UVU_Products_Admin {
     public static function menu_style(): void {
         if (!current_user_can(self::CAPABILITY)) return;
         $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
-        wp_enqueue_style('uvu-softland-menu', $base . 'assets/menu.css', [], '0.2.5');
+        wp_enqueue_style('uvu-softland-menu', $base . 'assets/menu.css', [], UVU_SOFTLAND_VERSION);
         $page = self::input($_GET, 'page');
         if (in_array($page, [self::PAGE, UVU_Customers_Admin::PAGE, UVU_Sales::PAGE], true)) {
-            wp_enqueue_style('uvu-softland-admin', $base . 'assets/admin.css', [], '0.2.25');
+            wp_enqueue_style('uvu-softland-admin', $base . 'assets/admin.css', [], UVU_SOFTLAND_VERSION);
         }
         if ($page === self::PAGE && in_array(self::input($_GET, 'tab'), ['', 'catalog'], true)) {
-            wp_enqueue_script('uvu-softland-warehouses', $base . 'assets/warehouses.js', [], '0.2.18', true);
+            wp_enqueue_script('uvu-softland-warehouses', $base . 'assets/warehouses.js', [], UVU_SOFTLAND_VERSION, true);
         }
     }
 

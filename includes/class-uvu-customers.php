@@ -301,8 +301,8 @@ final class UVU_Customers {
 
     public static function enqueue(): void {
         $base = plugin_dir_url(dirname(__DIR__) . '/uvu-softland-products.php');
-        wp_enqueue_style('uvu-customer-registration', $base . 'assets/customers.css', [], '0.2.14');
-        wp_enqueue_script('uvu-customer-registration', $base . 'assets/customers.js', [], '0.2.14', true);
+        wp_enqueue_style('uvu-customer-registration', $base . 'assets/customers.css', [], UVU_SOFTLAND_VERSION);
+        wp_enqueue_script('uvu-customer-registration', $base . 'assets/customers.js', [], UVU_SOFTLAND_VERSION, true);
         wp_localize_script('uvu-customer-registration', 'uvuCustomers', ['url' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('uvu_customer_prefill')]);
     }
 

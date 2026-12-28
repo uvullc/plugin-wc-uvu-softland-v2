@@ -10,7 +10,6 @@ defined('ABSPATH') || exit;
 final class UVU_Checkout_Document {
     private const NAMESPACE = 'uvu-document';
     private const BLOCK = 'uvu-softland/checkout-document';
-    private const ASSET_VERSION = '0.2.23';
     private const TYPE_META = 'uvu_document_type';
     private const INVOICE_META = '_uvu_invoice_details';
     private const FIELDS = [
@@ -94,14 +93,14 @@ final class UVU_Checkout_Document {
 
     public static function register_assets(): void {
         $base = plugin_dir_url(__DIR__) . 'assets/';
-        wp_register_script('uvu-checkout-document', $base . 'checkout-document.js', ['jquery', 'selectWoo'], self::ASSET_VERSION, true);
+        wp_register_script('uvu-checkout-document', $base . 'checkout-document.js', ['jquery', 'selectWoo'], UVU_SOFTLAND_VERSION, true);
         wp_register_script('uvu-checkout-document-block', $base . 'checkout-document-block.js',
-            ['uvu-checkout-document', 'wp-element', 'wc-blocks-checkout'], self::ASSET_VERSION, true);
+            ['uvu-checkout-document', 'wp-element', 'wc-blocks-checkout'], UVU_SOFTLAND_VERSION, true);
     }
 
     private static function enqueue_styles(): void {
         wp_enqueue_style('uvu-checkout-document', plugin_dir_url(__DIR__) . 'assets/checkout-document.css',
-            ['select2'], self::ASSET_VERSION);
+            ['select2'], UVU_SOFTLAND_VERSION);
     }
 
     private static function form(bool $block = false): string {
